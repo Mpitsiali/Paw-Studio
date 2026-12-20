@@ -1,0 +1,11 @@
+{
+  "name": "Paw Studio",
+  "imageName": "ghcr.io/OWNER/paw-studio:TAG",
+  "isServerless": false,
+  "isPublic": false,
+  "containerDiskInGb": 25,
+  "volumeInGb": 120,
+  "volumeMountPath": "/workspace",
+  "ports": ["7860/http"],
+  "env": {"STUDIO_PASSWORD": "{{ RUNPOD_SECRET_studio_password }}"}
+}

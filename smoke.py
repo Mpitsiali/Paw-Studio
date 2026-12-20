@@ -1,0 +1,57 @@
+"""Image build checks. No GPU or Runpod account needed."""
+import json
+import inspect
+import subprocess
+import importlib
+from pathlib import Path
+
+import requests
+import numpy as np
+import engine
+import server
+
+for pipeline, required in [(engine.WanAnimatePipeline, ['mode','pose_video','motion_encode_batch_size']),
+                           (engine.Flux2KleinPipeline, ['image','prompt'])]:
+    assert set(required) <= inspect.signature(pipeline.__call__).parameters.keys()
+files = json.loads(Path('models.json').read_text())
+for name, url, *_ in files:
+    if name.endswith('/model_index.json'):
+        config = requests.get(url, timeout=30).json()
+        for key, entry in config.items():
+            if isinstance(entry, list) and entry[0]:
+                assert getattr(importlib.import_module(entry[0]), entry[1])
+                assert any(f[0].startswith(name.split('/')[0]+'/'+key+'/') for f in files), key
+server.password = 'local-test'
+client = server.app.test_client()
+assert client.get('/health').status_code == 200
+assert client.get('/status').status_code == 401
+auth = ('studio',server.password)
+assert client.get('/', auth=auth).status_code == 200
+assert client.post('/activity', auth=auth).status_code == 403
+assert client.post('/activity', auth=auth, headers={'X-Studio':'1'}).status_code == 204
+subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=blue:s=320x240:r=12',
+                '-t','1','-c:v','libx264','-f','mp4',server.folder/'source'], check=True)
+assert len(engine.decode(server.folder)) == 12
+masks = np.zeros((2,1,100,100))
+masks[0,0,:50] = 1
+masks[1,0,50:] = 1
+mask = engine.select({'masks':masks}, (.3,.7))
+assert mask[70,30] and not mask[30,30]
+assert np.array_equal(mask, engine.select({'masks':masks[::-1]}, previous=mask))
+
+from unittest.mock import patch
+from PIL import Image
+
+def fake_controls(folder, size, progress):
+    return {'mask_video':[Image.new('RGB', size, 'white')]*12}, [Image.new('RGB', size)]*12
+
+
+with patch.object(engine, 'controls', fake_controls), patch.object(engine, 'upright'), \
+     patch.object(engine, 'animate', return_value=[Image.new('RGB', (384,288))]*12):
+    engine.generate(server.folder, 'Draft', server.progress)
+server.state['video'] = True
+response = client.get('/file/video', auth=auth, buffered=False)
+assert response.status_code == 200 and server.idle.busy
+assert b'ftyp' in response.data[:32]
+response.close()
+assert not server.idle.busy

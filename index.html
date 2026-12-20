@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paw Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111214;color:#fbfaf7;font:16px/1.5 system-ui}
+main{width:min(740px,92vw);margin:6vh auto}h1{font-size:clamp(28px,6vw,48px);letter-spacing:-.06em;margin:.4em 0}
+h1 span{color:#c3fd80}section,aside{background:#202125;border:1px solid #33353b;padding:clamp(14px,4vw,32px);border-radius:24px}
+.row{display:flex;gap:12px;flex-wrap:wrap}label,.primary,button,a{display:block;text-align:center;padding:15px;border-radius:14px;font:inherit;font-weight:600;cursor:pointer;border:none}
+label{background:#292b30;flex:1 1 200px;border:1px dashed #65686e;position:relative}
+small{display:block;color:#b5b7bf;font-weight:400;margin-top:6px;overflow-wrap:anywhere}
+input[type=file]{opacity:0;position:absolute;inset:0;width:100%;cursor:pointer}label:focus-within{outline:2px solid #c3fd80}
+img#frame{display:block;max-height:47vh;max-width:100%;margin:auto;border-radius:10px;cursor:crosshair}
+#thumbs img{width:42px;height:42px;object-fit:cover;margin:6px 3px 0;border-radius:9px}
+select,button{background:#373a40;color:white;border:0;border-radius:12px;padding:10px 16px;font:inherit}
+.primary,a{background:#c3fd80;color:#142011;text-decoration:none;width:100%;margin-top:16px}
+button:disabled,fieldset:disabled{opacity:.52;cursor:default}fieldset{border:0;padding:0;margin:0;min-width:0}
+progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8px;z-index:2;background:#ffdea2;color:#292011}
+#err{color:#ffc19d}p:empty,[hidden]{display:none!important}
+</style>
+<main><h1>Paw<span> Studio</span></h1>
+<aside id="warning" hidden><span id="note"></span> <button id="stay">Keep working</button></aside>
+<section>
+<fieldset id="editor" hidden>
+<div class="row">
+<label>Upload Video<input type="file" id="clip" accept=".mov,.mp4"><small id="clipName">MP4 or MOV · 0.5–5 seconds</small></label>
+<label>Upload Pet Image<input type="file" multiple id="pet" accept="image/png,image/jpeg,image/webp"><small>1–4 photos of the same pet</small><span id="thumbs"></span></label>
+</div>
+<div id="pick" hidden><p id="hint">Click the person to replace</p><img id="frame" alt="First frame"></div>
+<p>Quality &nbsp;<select id="quality"><option>Draft</option><option>Standard</option><option>High</option></select></p>
+<button class="primary" id="generate" disabled>Generate Video</button>
+</fieldset>
+<div aria-live="polite"><p id="msg">Opening studio…</p><progress id="bar" max="100"></progress><p id="err"></p></div>
+<button id="retry" hidden>Resume setup</button>
+<a id="download" href="/file/video" download hidden>Download Video</a>
+</section></main>
+<script>
+const $=id=>document.getElementById(id)
+const post=(path,body)=>fetch('/'+path,{method:'POST',headers:{'X-Studio':'1'},body})
+let active=false,last=0,seq=0,urls=[]
+function touch(force=false){
+ if(force||Date.now()-last>10000){
+  last=Date.now()
+  post('activity').catch(()=>{})
+ }
+}
+for(const type of ['pointerdown','keydown','wheel','pointermove']) addEventListener(type,()=>touch())
+$('stay').onclick=()=>touch(true)
+async function poll(){
+ if(active)return
+ const token=++seq
+ try{
+  const res=await fetch('/status')
+  const s=await res.json()
+  if(token!==seq)return
+  $('warning').hidden=!s.notice&&s.left>60
+  $('note').textContent=s.notice||'Pod stops in '+Math.ceil(s.left)+' seconds. Unsaved videos will be lost.'
+  $('stay').hidden=!!s.notice
+  $('editor').hidden=!s.ready
+  $('editor').disabled=s.busy||!!s.notice
+  $('retry').hidden=s.ready||s.busy||!!s.notice
+  $('pick').hidden=!s.clip
+  $('hint').textContent=s.preview?'Selected person · click to change':'Click the person to replace'
+  if(s.clip&&!s.busy){
+   const url='/file/'+(s.preview?'preview':'clip')+'?v='+s.version
+   if($('frame').getAttribute('src')!==url)$('frame').src=url
+  }
+  $('generate').disabled=!s.preview||!$('pet').files.length
+  $('msg').textContent=s.message
+  $('err').textContent=s.error
+  if(s.percent)$('bar').value=s.percent
+  else $('bar').removeAttribute('value')
+  $('bar').hidden=!s.busy&&!s.video
+  $('download').hidden=!s.video||s.busy
+ }catch{
+  if(token===seq)$('msg').textContent='Connection lost. Check pod status in Runpod to avoid charges.'
+ }
+}
+async function job(name,data){
+ if(active)return
+ active=true
+ seq++
+ $('editor').disabled=true
+ $('retry').hidden=true
+ $('msg').textContent='Preparing…'
+ const timer=setInterval(()=>touch(true),15000)
+ try{
+  const r=await post('job/'+name,data)
+  if(!r.ok)alert('Could not start. Keep uploads under 90 MB and check the pod.')
+ }catch{alert('Connection interrupted. Check pod status in Runpod.')}
+ finally{clearInterval(timer);active=false;poll()}
+}
+$('retry').onclick=()=>job('setup')
+$('clip').onchange=e=>{
+ const f=e.target.files[0]
+ if(!f)return
+ $('clipName').textContent=f.name
+ const d=new FormData()
+ d.append('clip',f)
+ job('clip',d)
+}
+$('pet').onchange=e=>{
+ urls.forEach(url=>URL.revokeObjectURL(url))
+ $('thumbs').replaceChildren()
+ const files=Array.from(e.target.files)
+ if(files.length>4){e.target.value='';alert('Choose up to four photos.');poll();return}
+ urls=files.map(f=>URL.createObjectURL(f))
+ for(const url of urls){const img=new Image();img.src=url;$('thumbs').append(img)}
+ poll()
+}
+$('frame').onclick=e=>{
+ const r=e.target.getBoundingClientRect(),d=new FormData()
+ d.append('x',(e.clientX-r.left)/r.width)
+ d.append('y',(e.clientY-r.top)/r.height)
+ job('select',d)
+}
+$('generate').onclick=()=>{
+ const d=new FormData()
+ for(const f of $('pet').files)d.append('photos',f)
+ d.append('quality',$('quality').value)
+ job('create',d)
+}
+poll()
+setInterval(poll,1500)
+</script></html>
