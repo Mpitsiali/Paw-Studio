@@ -12,6 +12,7 @@ from diffusers import Flux2KleinPipeline, WanAnimatePipeline, AutoencoderKLWan
 
 from models import ROOT
 from tracking import Tracker, video_masks
+from pose import WholeBody
 
 FPS = 12
 LIMIT = 60
@@ -19,8 +20,7 @@ OPTIONS = {'Draft': (384, 10), 'Standard': (512, 20), 'High': (640, 30)}
 
 
 def detectors():
-    return (det.maskrcnn_resnet50_fpn(weights='DEFAULT').eval(),
-            det.keypointrcnn_resnet50_fpn(weights='DEFAULT').eval())
+    return det.maskrcnn_resnet50_fpn(weights='DEFAULT').eval()
 
 
 def preflight():
@@ -69,25 +69,59 @@ def select(pred, point):
 
 
 @torch.inference_mode()
-def preview(folder, point):
-    frame = np.array(Image.open(folder/'001.png').convert('RGB'))
-    net = det.maskrcnn_resnet50_fpn(weights='DEFAULT').eval().cuda()
-    mask = select(detect(net, frame), point)
-    np.save(folder/'selection.npy', mask)
-    frame[mask] = frame[mask]*.55 + np.array([65, 245, 180])*.45
-    Image.fromarray(frame).save(folder/'preview.jpg', quality=92)
+def preview(folder, point, progress):
+    frames = [np.array(Image.open(path).convert('RGB')) for path in sorted(folder.glob('*.png'))]
+    progress('Selecting person', 2)
+    mask = select(detect(detectors().cuda(), frames[0]), point)
+    tracker = Tracker(frames[0], mask)
+    masks = []
+    progress('Following movement', 5)
+    for i, candidate in enumerate(video_masks(frames, mask, ROOT/'tracker')):
+        if i:
+            mask = tracker.advance(frames[i], candidate, i/FPS)
+        masks.append(mask)
+        progress('Following movement', 5+int(55*(i+1)/len(frames)))
+    if len(masks) != len(frames):
+        raise RuntimeError('Incomplete tracking result')
+    release()
+    pose = WholeBody(ROOT/'pose/process_checkpoint/pose2d/vitpose_h_wholebody.onnx')
+    joints = []
+    for i, (frame, mask) in enumerate(zip(frames, masks, strict=True)):
+        tracker.mask = mask
+        joints.append(tracker.pose(pose(frame, mask), i/FPS))
+        preview = frame.copy()
+        preview[mask] = frame[mask]*.5 + np.array([65,245,180])*.5
+        Image.fromarray(preview).save(folder/f'highlight{i:03}.jpg', quality=92)
+        progress('Checking movement', 60+int(35*(i+1)/len(frames)))
+    np.savez(folder/'selection.npz', masks=masks, joints=joints)
+    subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-framerate',str(FPS),
+                    '-i', folder/'highlight%03d.jpg','-pix_fmt','yuv420p','-c:v','libx264',
+                    '-movflags','+faststart',folder/'preview.mp4'], check=True, timeout=60)
 
 
-def skeleton(frame, mask, points):
+def skeleton(frame, mask, joints):
     ys, _ = np.where(mask)
+    points = joints[:17,:2].astype(int).tolist()
     points.append(((np.array(points[5])+points[6])//2).tolist())
+    confidence = list(joints[:17,2]) + [min(joints[5,2], joints[6,2])]
     edges = [(17,6),(17,5),(6,8),(8,10),(5,7),(7,9),(17,12),(12,14),
              (14,16),(17,11),(11,13),(13,15),(17,0),(0,2),(2,4),(0,1),(1,3)]
     pose = np.zeros_like(frame)
     for i, (a, b) in enumerate(edges):
+        if min(confidence[a], confidence[b]) < .2:
+            continue
         color = cv2.cvtColor(np.uint8([[[i*10,255,255]]]), cv2.COLOR_HSV2RGB)[0,0].tolist()
         cv2.line(pose, points[a], points[b], color, 7, cv2.LINE_AA)
         cv2.circle(pose, points[b], 5, color, -1)
+    for hand in (joints[91:112], joints[112:133]):
+        for finger in range(5):
+            prev = 0
+            for joint in range(1+finger*4,5+finger*4):
+                if min(hand[prev,2],hand[joint,2]) > .3:
+                    color = cv2.cvtColor(np.uint8([[[(joint-1)*9,255,255]]]), cv2.COLOR_HSV2RGB)[0,0].tolist()
+                    cv2.line(pose, hand[prev,:2].astype(int).tolist(), hand[joint,:2].astype(int).tolist(),
+                             color, 2, cv2.LINE_AA)
+                prev = joint
     x, y = points[0]
     radius = max(18, int((ys.max()-ys.min())*.14))
     face = Image.fromarray(frame).crop((x-radius,y-radius,x+radius,y+radius)).resize((512,512))
@@ -95,20 +129,13 @@ def skeleton(frame, mask, points):
 
 
 def controls(folder, size, progress):
-    poses = det.keypointrcnn_resnet50_fpn(weights='DEFAULT').eval().cuda()
-    mask = np.load(folder/'selection.npy')
+    with np.load(folder/'selection.npz') as data:
+        masks, joints = data['masks'], data['joints']
     inputs = {k: [] for k in ('pose_video','face_video','mask_video','background_video')}
     originals = []
     paths = sorted(folder.glob('*.png'))
-    frames = [np.array(Image.open(path).convert('RGB')) for path in paths]
-    progress('Following the selected person', 3)
-    tracked = video_masks(frames, mask, ROOT/'tracker')
-    for i, (frame, candidate) in enumerate(zip(frames, tracked, strict=True)):
-        if i == 0:
-            tracker = Tracker(frame, mask)
-        else:
-            mask = tracker.advance(frame, candidate, i/FPS)
-        points = tracker.pose(detect(poses, frame, .35), i/FPS)
+    for i, (path, mask, points) in enumerate(zip(paths, masks, joints, strict=True)):
+        frame = np.array(Image.open(path).convert('RGB'))
         pose, face = skeleton(frame, mask, points)
         region = cv2.dilate(mask.astype('uint8'), np.ones((65,65), np.uint8))
         background = frame.copy()

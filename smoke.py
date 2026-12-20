@@ -74,3 +74,33 @@ with tempfile.TemporaryDirectory() as temp:
     assert len(tracked) == 3 and all(m.shape == initial.shape for m in tracked)
     assert (tracked[-1] & (demo[-1,:,:,0] > 0)).sum() > initial.sum()*.4
     print('SAM 2.1 tracked a moving object through three frames')
+
+from pose import WholeBody
+with tempfile.TemporaryDirectory() as temp:
+    name, url, size, digest = next(f for f in files if f[0].endswith('.onnx'))
+    path = Path(temp)/name
+    fetch(path, url, size, digest, lambda n: None)
+    model = WholeBody(path, gpu=False)
+    joints = model(demo[0], initial)
+    assert joints.shape == (133,3) and np.isfinite(joints).all()
+    engine.skeleton(demo[0], initial, joints)
+    print('ViTPose-H produced 133 landmarks')
+
+# Validate the preview-to-generation handoff without running a GPU job.
+class FakeSelector:
+    def cuda(self):
+        return self
+
+def fake_track(frames, mask, directory):
+    yield from [mask] * len(frames)
+
+with patch.object(engine, 'detectors', return_value=FakeSelector()), \
+     patch.object(engine, 'detect', return_value={'masks':masks}), \
+     patch.object(engine, 'video_masks', fake_track), \
+     patch.object(engine, 'WholeBody', return_value=lambda frame, mask: np.ones((133,3), np.float32)):
+    selection = np.ones((1,1,240,320), np.float32)
+    engine.detect.return_value = {'masks':selection}
+    engine.preview(server.folder, (.5,.5), server.progress)
+    assert (server.folder/'preview.mp4').stat().st_size > 0
+    inputs, originals = engine.controls(server.folder,(384,288),server.progress)
+    assert len(inputs['pose_video']) == len(originals) == 12

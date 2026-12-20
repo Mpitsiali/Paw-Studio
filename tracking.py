@@ -8,11 +8,6 @@ def bounds(mask):
     return np.array([x, y, x+w, y+h], dtype=np.float32)
 
 
-def overlap(a, b):
-    area = np.maximum(0, np.minimum(a[2:], b[2:]) - np.maximum(a[:2], b[:2])).prod()
-    return area / max(1, (a[2:]-a[:2]).prod() + (b[2:]-b[:2]).prod() - area)
-
-
 def motion(old, new, mask):
     # Check each feature in both directions to discard unreliable matches.
     inside = cv2.erode(mask.astype(np.uint8), np.ones((5,5), np.uint8))
@@ -97,18 +92,17 @@ class Tracker:
         self.velocity = .75*(delta[:2]+delta[2:])/2 + .25*self.velocity
         return self.mask
 
-    def pose(self, pred, seconds):
+    def pose(self, detection, seconds):
         box = bounds(self.mask)
-        scores = [overlap(box, other) for other in pred['boxes']]
-        if scores and max(scores) >= .27:
-            self.points = pred['keypoints'][np.argmax(scores), :, :2].copy()
+        if (detection[:17,2] > .2).sum() >= 4:
+            self.points = detection.copy()
             self.pose_misses = 0
         elif self.points is not None and self.pose_misses < self.MAX_GAP:
             change = box - self.last_box
-            self.points += (change[:2]+change[2:])/2
+            self.points[:,:2] += (change[:2]+change[2:])/2
             self.pose_misses += 1
         else:
             raise ValueError(f'Could not see the selected person’s pose at {seconds:.2f}s. '
                              'Try a shot showing more of their body.')
         self.last_box = box
-        return self.points.astype(int).tolist()
+        return self.points.copy()

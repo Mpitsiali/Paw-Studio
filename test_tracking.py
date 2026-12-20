@@ -29,8 +29,9 @@ class TrackingTest(unittest.TestCase):
             self.tracker.advance(self.frame, self.empty, 5/12)
 
     def test_pose_gap_follows_subject(self):
-        pose = dict(boxes=np.array([[50,20,100,120]]), keypoints=np.ones((1,17,3), np.float32))
-        self.tracker.pose(pose, 0)
+        pose = np.ones((133,3), np.float32)
+        first = self.tracker.pose(pose, 0)
         self.tracker.advance(self.frame, np.roll(self.mask, 20, axis=1), .08)
-        points = self.tracker.pose(dict(boxes=np.array([[210,20,270,120]])), .08)
-        self.assertEqual(points[0], [21,1])
+        points = self.tracker.pose(np.zeros_like(pose), .08)
+        self.assertEqual(points[0].tolist(), [21,1,1])
+        self.assertEqual(first[0].tolist(), [1,1,1])

@@ -109,7 +109,7 @@ def activity():
 
 @app.get('/file/<kind>')
 def media(kind):
-    names = {'clip':'001.png', 'preview':'preview.jpg', 'video':'pet.mp4'}
+    names = {'clip':'001.png', 'preview':'preview.mp4', 'video':'pet.mp4'}
     if kind not in names or not state[kind]:
         abort(404)
     if kind != 'video':
@@ -134,7 +134,7 @@ def decode():
 
 def select(point):
     import engine
-    engine.preview(folder, point)
+    engine.preview(folder, point, progress)
     state.update(preview=True)
 
 

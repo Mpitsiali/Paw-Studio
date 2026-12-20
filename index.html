@@ -9,7 +9,7 @@ h1 span{color:#c3fd80}section,aside{background:#202125;border:1px solid #33353b;
 label{background:#292b30;flex:1 1 200px;border:1px dashed #65686e;position:relative}
 small{display:block;color:#b5b7bf;font-weight:400;margin-top:6px;overflow-wrap:anywhere}
 input[type=file]{opacity:0;position:absolute;inset:0;width:100%;cursor:pointer}label:focus-within{outline:2px solid #c3fd80}
-img#frame{display:block;max-height:47vh;max-width:100%;margin:auto;border-radius:10px;cursor:crosshair}
+video#tracked,img#frame{display:block;max-height:47vh;max-width:100%;margin:auto;border-radius:10px;cursor:crosshair}
 #thumbs img{width:42px;height:42px;object-fit:cover;margin:6px 3px 0;border-radius:9px}
 select,button{background:#373a40;color:white;border:0;border-radius:12px;padding:10px 16px;font:inherit}
 .primary,a{background:#c3fd80;color:#142011;text-decoration:none;width:100%;margin-top:16px}
@@ -25,7 +25,7 @@ progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8
 <label>Upload Video<input type="file" id="clip" accept=".mov,.mp4"><small id="clipName">MP4 or MOV · 0.5–5 seconds</small></label>
 <label>Upload Pet Image<input type="file" multiple id="pet" accept="image/png,image/jpeg,image/webp"><small>1–4 photos of the same pet</small><span id="thumbs"></span></label>
 </div>
-<div id="pick" hidden><p id="hint">Click the person to replace</p><img id="frame" alt="First frame"></div>
+<div id="pick" hidden><p id="hint">Click the person to replace</p><img id="frame" alt="First frame"><video id="tracked" hidden controls autoplay muted loop playsinline></video><button id="again" hidden>Change selection</button></div>
 <p>Quality &nbsp;<select id="quality"><option>Draft</option><option>Standard</option><option>High</option></select></p>
 <button class="primary" id="generate" disabled>Generate Video</button>
 </fieldset>
@@ -36,7 +36,7 @@ progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8
 <script>
 const $=id=>document.getElementById(id)
 const post=(path,body)=>fetch('/'+path,{method:'POST',headers:{'X-Studio':'1'},body})
-let active=false,last=0,seq=0,urls=[]
+let changing=false,active=false,last=0,seq=0,urls=[]
 function touch(force=false){
  if(force||Date.now()-last>10000){
   last=Date.now()
@@ -59,12 +59,18 @@ async function poll(){
   $('editor').disabled=s.busy||!!s.notice
   $('retry').hidden=s.ready||s.busy||!!s.notice
   $('pick').hidden=!s.clip
-  $('hint').textContent=s.preview?'Selected person · click to change':'Click the person to replace'
+  if(!s.preview)changing=false
+  const show=s.preview&&!changing
+  $('hint').textContent=show?'Check the highlight throughout the clip':'Click the person to replace'
+  $('frame').hidden=show
+  $('tracked').hidden=$('again').hidden=!show
+  if(!show)$('tracked').pause()
   if(s.clip&&!s.busy){
-   const url='/file/'+(s.preview?'preview':'clip')+'?v='+s.version
-   if($('frame').getAttribute('src')!==url)$('frame').src=url
+   const el=$(show?'tracked':'frame')
+   const url='/file/'+(show?'preview':'clip')+'?v='+s.version
+   if(el.getAttribute('src')!==url)el.src=url
   }
-  $('generate').disabled=!s.preview||!$('pet').files.length
+  $('generate').disabled=!show||!$('pet').files.length
   $('msg').textContent=s.message
   $('err').textContent=s.error
   if(s.percent)$('bar').value=s.percent
@@ -107,7 +113,9 @@ $('pet').onchange=e=>{
  for(const url of urls){const img=new Image();img.src=url;$('thumbs').append(img)}
  poll()
 }
+$('again').onclick=()=>{changing=true;poll()}
 $('frame').onclick=e=>{
+ if($('editor').disabled)return
  const r=e.target.getBoundingClientRect(),d=new FormData()
  d.append('x',(e.clientX-r.left)/r.width)
  d.append('y',(e.clientY-r.top)/r.height)

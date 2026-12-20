@@ -11,7 +11,8 @@ import requests
 
 ROOT = Path('/workspace/pet-studio')
 LOCK = Path('models.json')
-REPOS = {'tracker': 'facebook/sam2.1-hiera-small',
+REPOS = {'tracker': 'facebook/sam2.1-hiera-large',
+         'pose': 'Wan-AI/Wan2.2-Animate-14B',
          'pet': 'black-forest-labs/FLUX.2-klein-4B',
          'motion': 'Wan-AI/Wan2.2-Animate-14B-Diffusers'}
 
@@ -25,7 +26,10 @@ def resolve():
         assert not info.get('gated') and info.get('cardData', {}).get('license') == 'apache-2.0'
         for item in info['siblings']:
             name = item['rfilename']
-            if key == 'tracker':
+            if key == 'pose':
+                if name != 'process_checkpoint/pose2d/vitpose_h_wholebody.onnx':
+                    continue
+            elif key == 'tracker':
                 if name not in {'model.safetensors', 'config.json', 'preprocessor_config.json',
                                 'processor_config.json', 'video_preprocessor_config.json'}:
                     continue
@@ -44,6 +48,9 @@ def resolve():
                 data.raise_for_status()
                 digest = hashlib.sha256(data.content).hexdigest()
             files.append([key + '/' + name, url, item['size'], digest])
+        if key == 'pose':
+            assert any(n.startswith('pose/') and n.endswith('.onnx') for n, *_ in files)
+            continue
         if key == 'tracker':
             assert any(n == 'tracker/model.safetensors' for n, *_ in files)
             continue
@@ -54,9 +61,8 @@ def resolve():
         with requests.get(biggest[1], headers={'Range': 'bytes=0-63'}, stream=True, timeout=60) as r:
             assert r.status_code == 206 and len(r.content) == 64
     # Check TorchVision weights on the build runner without redistributing them.
-    from torchvision.models.detection import (MaskRCNN_ResNet50_FPN_Weights,
-                                               KeypointRCNN_ResNet50_FPN_Weights)
-    for weights in (MaskRCNN_ResNet50_FPN_Weights.DEFAULT, KeypointRCNN_ResNet50_FPN_Weights.DEFAULT):
+    from torchvision.models.detection import MaskRCNN_ResNet50_FPN_Weights
+    for weights in (MaskRCNN_ResNet50_FPN_Weights.DEFAULT,):
         url = weights.url
         name = url.split('/')[-1]
         h = hashlib.sha256()
