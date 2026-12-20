@@ -106,3 +106,19 @@ class Tracker:
                              'Try a shot showing more of their body.')
         self.last_box = box
         return self.points.copy()
+
+
+def visible_masks(frames, candidates, fps):
+    """Bridge short dropouts, but never project a stale person across a long occlusion."""
+    tracker = None
+    baseline = max(1, candidates[0].sum())
+    visible = [mask.sum() > .08*baseline for mask in candidates]
+    for i, (frame, candidate) in enumerate(zip(frames, candidates, strict=True)):
+        if not visible[i] and (tracker is None or not any(visible[i+1:i+Tracker.MAX_GAP+1])):
+            tracker = None
+            yield np.zeros_like(candidate)
+        elif tracker is None:
+            tracker = Tracker(frame, candidate)
+            yield candidate
+        else:
+            yield tracker.advance(frame, candidate if visible[i] else np.zeros_like(candidate), i/fps)

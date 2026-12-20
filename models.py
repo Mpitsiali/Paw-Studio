@@ -11,7 +11,8 @@ import requests
 
 ROOT = Path('/workspace/pet-studio')
 LOCK = Path('models.json')
-REPOS = {'tracker': 'facebook/sam2.1-hiera-large',
+REPOS = {'objects': 'IDEA-Research/grounding-dino-tiny',
+         'tracker': 'facebook/sam2.1-hiera-large',
          'pose': 'Wan-AI/Wan2.2-Animate-14B',
          'pet': 'black-forest-labs/FLUX.2-klein-4B',
          'motion': 'Wan-AI/Wan2.2-Animate-14B-Diffusers'}
@@ -28,6 +29,9 @@ def resolve():
             name = item['rfilename']
             if key == 'pose':
                 if not name.startswith('process_checkpoint/pose2d/vitpose_h_wholebody.onnx/'):
+                    continue
+            elif key == 'objects':
+                if '/' in name or not (name.endswith('.json') or name in ('model.safetensors','vocab.txt')):
                     continue
             elif key == 'tracker':
                 if name not in {'model.safetensors', 'config.json', 'preprocessor_config.json',
@@ -51,8 +55,8 @@ def resolve():
         if key == 'pose':
             assert any(n.startswith('pose/') and n.endswith('/end2end.onnx') for n, *_ in files)
             continue
-        if key == 'tracker':
-            assert any(n == 'tracker/model.safetensors' for n, *_ in files)
+        if key in ('objects','tracker'):
+            assert any(n == key+'/model.safetensors' for n, *_ in files)
             continue
         for part in ('transformer', 'vae', 'text_encoder'):
             assert any(n.startswith(f'{key}/{part}/') and n.endswith('.safetensors')

@@ -3,3 +3,7 @@ __pycache__/
 *.zip
 models.json
 .DS_Store
+# Private local evaluation media
+/*.mp4
+/animal.jpg
+/local-review/

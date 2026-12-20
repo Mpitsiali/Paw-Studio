@@ -11,11 +11,12 @@ from torchvision.models import detection as det
 from diffusers import Flux2KleinPipeline, WanAnimatePipeline, AutoencoderKLWan
 
 from models import ROOT
-from tracking import Tracker, video_masks
+from tracking import Tracker, video_masks, visible_masks
+from foreground import Objects, microphones, edit_region, seated_scene
 from pose import WholeBody
 
-FPS = 12
-LIMIT = 60
+FPS = 25
+LIMIT = 10 * FPS
 OPTIONS = {'Draft': (384, 10), 'Standard': (512, 20), 'High': (640, 30)}
 
 
@@ -42,12 +43,12 @@ def preflight():
 def decode(folder):
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
                     '-f', 'mov', '-i', folder/'source', '-an', '-vf',
-                    'fps=12,scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1',
+                    'fps=25:round=up,scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1',
                     '-frames:v', str(LIMIT+1), folder/'%03d.png'], check=True, timeout=90)
     frames = sorted(folder.glob('*.png'))
     if len(frames) > LIMIT:
-        raise ValueError('Choose a clip up to 5 seconds long.')
-    if len(frames) < 6:
+        raise ValueError('Choose a clip up to 10 seconds long.')
+    if len(frames) < FPS//2:
         raise ValueError('Choose a clip at least half a second long.')
     return frames
 
@@ -73,33 +74,58 @@ def preview(folder, point, progress):
     frames = [np.array(Image.open(path).convert('RGB')) for path in sorted(folder.glob('*.png'))]
     progress('Selecting person', 2)
     mask = select(detect(detectors().cuda(), frames[0]), point)
-    tracker = Tracker(frames[0], mask)
-    masks = []
+    candidates = []
     progress('Following movement', 5)
     for i, candidate in enumerate(video_masks(frames, mask, ROOT/'tracker')):
-        if i:
-            mask = tracker.advance(frames[i], candidate, i/FPS)
-        masks.append(mask)
-        progress('Following movement', 5+int(55*(i+1)/len(frames)))
-    if len(masks) != len(frames):
+        candidates.append(candidate)
+        progress('Following movement', 5+int(35*(i+1)/len(frames)))
+    if len(candidates) != len(frames):
         raise RuntimeError('Incomplete tracking result')
+    pairs = microphones(frames)
+    masks = list(visible_masks(frames, candidates, FPS))
+    del candidates
+    release()
+    objects = Objects(ROOT)
+    protected = []
+    for i, frame in enumerate(frames):
+        front = objects.protect(frame, pairs[i])
+        protected.append(front)
+        masks[i] = masks[i] & ~front
+        progress('Preserving foreground objects', 40+int(35*(i+1)/len(frames)))
+    del objects
     release()
     pose = WholeBody(ROOT/'pose/process_checkpoint/pose2d/vitpose_h_wholebody.onnx/end2end.onnx')
     joints = []
-    for i, (frame, mask) in enumerate(zip(frames, masks, strict=True)):
-        tracker.mask = mask
-        joints.append(tracker.pose(pose(frame, mask), i/FPS))
+    tracker = None
+    for i, (frame, current) in enumerate(zip(frames, masks, strict=True)):
+        # A foreground banner may leave only hands at either edge.
+        # Avoid treating those fragments as a new face or body.
+        occluded = protected[i].mean() > .25 and current.sum() < .32*mask.sum()
+        if occluded or current.sum() < max(100, .08*mask.sum()):
+            current[:] = False
+            tracker = None
+            joints.append(np.zeros((133,3), np.float32))
+        else:
+            if tracker is None:
+                tracker = Tracker(frame, current)
+            tracker.mask = current
+            joints.append(tracker.pose(pose(frame, current), i/FPS))
         preview = frame.copy()
-        preview[mask] = frame[mask]*.5 + np.array([65,245,180])*.5
+        preview[current] = frame[current]*.5 + np.array([65,245,180])*.5
         Image.fromarray(preview).save(folder/f'highlight{i:03}.jpg', quality=92)
-        progress('Checking movement', 60+int(35*(i+1)/len(frames)))
-    np.savez(folder/'selection.npz', masks=masks, joints=joints)
+        progress('Checking movement', 75+int(22*(i+1)/len(frames)))
+    if sum(m.any() for m in masks) < .45*len(masks):
+        raise ValueError('The person was hidden for most of this clip. Try selecting again.')
+    np.savez(folder/'selection.npz', masks=masks, joints=joints, protected=protected,
+             seated=seated_scene(np.asarray(joints), pairs))
     subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-framerate',str(FPS),
                     '-i', folder/'highlight%03d.jpg','-pix_fmt','yuv420p','-c:v','libx264',
                     '-movflags','+faststart',folder/'preview.mp4'], check=True, timeout=60)
 
 
 def skeleton(frame, mask, joints):
+    if not mask.any():
+        return Image.new('RGB',(frame.shape[1],frame.shape[0])), Image.new('RGB',(512,512))
     ys, _ = np.where(mask)
     points = joints[:17,:2].astype(int).tolist()
     points.append(((np.array(points[5])+points[6])//2).tolist())
@@ -130,14 +156,14 @@ def skeleton(frame, mask, joints):
 
 def controls(folder, size, progress):
     with np.load(folder/'selection.npz') as data:
-        masks, joints = data['masks'], data['joints']
+        masks, joints, protected = data['masks'], data['joints'], data['protected']
     inputs = {k: [] for k in ('pose_video','face_video','mask_video','background_video')}
     originals = []
     paths = sorted(folder.glob('*.png'))
     for i, (path, mask, points) in enumerate(zip(paths, masks, joints, strict=True)):
         frame = np.array(Image.open(path).convert('RGB'))
         pose, face = skeleton(frame, mask, points)
-        region = cv2.dilate(mask.astype('uint8'), np.ones((65,65), np.uint8))
+        region = edit_region(mask, protected[i]).astype(np.uint8)
         background = frame.copy()
         background[region > 0] = 127
         originals.append(Image.fromarray(frame).resize(size))
@@ -147,6 +173,11 @@ def controls(folder, size, progress):
         inputs['background_video'].append(Image.fromarray(background).resize(size))
         progress('Following movement', 3+int(17*(i+1)/len(paths)))
     return inputs, originals
+
+
+def seated(folder):
+    with np.load(folder/'selection.npz') as data:
+        return bool(data['seated'])
 
 
 def upright(folder, size):
@@ -160,15 +191,19 @@ def upright(folder, size):
             photos.append(pic)
     editor = Flux2KleinPipeline.from_pretrained(str(ROOT/'pet'), torch_dtype=torch.bfloat16)
     editor.to('cuda')
+    posture = ('Seated naturally on its haunches, with a compact animal torso and both front paws '
+               'resting forward on a low ledge, ready to gesture. Frame its head, ears, chest and paws.'
+               if seated(folder) else
+               'Full body upright on its hind legs, forepaws relaxed at its sides, both feet visible.')
     ref = editor(image=photos, prompt=(
-        'Create one photorealistic full body studio portrait of this same pet standing upright '
-        'on two hind legs like a human, front facing, forepaws relaxed at its sides, both feet '
-        'visible. Preserve its exact face, fur markings, ears and colors. Neutral gray background.'),
+        'One photorealistic front-facing portrait of this exact pet. '+posture+
+        ' Preserve the real animal proportions, whiskers, eye color, markings around the nose and '
+        'mouth, bib and individual paw colors. Natural fur. Neutral gray background. No human hands.'),
         width=640, height=896, guidance_scale=1., num_inference_steps=4).images[0]
     return ImageOps.pad(ref, size, color='#888888')
 
 
-def animate(ref, inputs, size, steps, progress):
+def animate(ref, inputs, size, steps, progress, sitting=False):
     vae = AutoencoderKLWan.from_pretrained(str(ROOT/'motion'/'vae'), torch_dtype=torch.float32)
     vae.enable_tiling()
     pipe = WanAnimatePipeline.from_pretrained(str(ROOT/'motion'), vae=vae, torch_dtype=torch.bfloat16)
@@ -185,7 +220,9 @@ def animate(ref, inputs, size, steps, progress):
         return kwargs
 
     return pipe(image=ref, **inputs, mode='replace', width=size[0], height=size[1],
-                prompt='A lifelike upright pet moving naturally, detailed fur, realistic lighting.',
+                prompt=('A seated pet gesturing naturally with its front paws. ' if sitting else
+                        'An upright pet moving naturally. ') +
+                       'Realistic fur, consistent markings, animal paws interacting with nearby objects.',
                 segment_frame_length=segment, motion_encode_batch_size=4,
                 guidance_scale=1., num_inference_steps=steps, callback_on_step_end=update,
                 output_type='pil').frames[0][:count]
@@ -207,11 +244,24 @@ def generate(folder, quality, progress):
     ref = upright(folder, size)
     release()
     progress('Preparing motion', 35)
-    frames = animate(ref, inputs, size, steps, progress)
+    with np.load(folder/'selection.npz') as data:
+        protected = data['protected']
+        visible = data['masks'].any(axis=(1,2))
+    # Do not pay for denoising a fully hidden tail. Composite those frames unchanged.
+    end = int(np.flatnonzero(visible)[-1])+1
+    if end < 5:
+        raise ValueError('Too little visible movement to animate.')
+    motion = {key: values[:end] for key, values in inputs.items()}
+    frames = list(animate(ref, motion, size, steps, progress, seated(folder)))
+    if len(frames) != end:
+        raise RuntimeError('Incomplete generated video')
+    frames.extend(originals[end:])
     release()
     progress('Saving video', 97)
     for i, (new, old, mask) in enumerate(zip(frames, originals, inputs['mask_video'], strict=True)):
-        alpha = cv2.GaussianBlur(np.array(mask.convert('L')), (11,11), 3)
+        alpha = cv2.GaussianBlur(np.array(mask.convert('L')), (7,7), 1.5)
+        front = cv2.resize(protected[i].astype(np.uint8),size,interpolation=cv2.INTER_AREA)
+        alpha[front > 0] = 0
         Image.composite(new, old, Image.fromarray(alpha)).save(folder/f'out{i:03}.jpg', quality=96)
     subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-framerate',str(FPS),'-i',
                     folder/'out%03d.jpg','-f','mov','-i',folder/'source','-map','0:v','-map','1:a:0?',

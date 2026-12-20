@@ -31,7 +31,7 @@ assert client.post('/activity', auth=auth).status_code == 403
 assert client.post('/activity', auth=auth, headers={'X-Studio':'1'}).status_code == 204
 subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=blue:s=320x240:r=12',
                 '-t','1','-c:v','libx264','-f','mp4',server.folder/'source'], check=True)
-assert len(engine.decode(server.folder)) == 12
+assert len(engine.decode(server.folder)) == 25
 masks = np.zeros((2,1,100,100))
 masks[0,0,:50] = 1
 masks[1,0,50:] = 1
@@ -43,11 +43,13 @@ from unittest.mock import patch
 from PIL import Image
 
 def fake_controls(folder, size, progress):
-    return {'mask_video':[Image.new('RGB', size, 'white')]*12}, [Image.new('RGB', size)]*12
+    return {'mask_video':[Image.new('RGB', size, 'white')]*25}, [Image.new('RGB', size)]*25
 
 
+np.savez(server.folder/'selection.npz', seated=True, protected=np.zeros((25,32,32),bool),
+         masks=np.ones((25,32,32),bool))
 with patch.object(engine, 'controls', fake_controls), patch.object(engine, 'upright'), \
-     patch.object(engine, 'animate', return_value=[Image.new('RGB', (384,288))]*12):
+     patch.object(engine, 'animate', return_value=[Image.new('RGB', (384,288))]*25):
     engine.generate(server.folder, 'Draft', server.progress)
 server.state['video'] = True
 response = client.get('/file/video', auth=auth, buffered=False)
@@ -64,7 +66,7 @@ from tracking import video_masks
 
 with tempfile.TemporaryDirectory() as temp:
     for name, url, size, digest in files:
-        if name.startswith('tracker/'):
+        if name.startswith(('tracker/','objects/')):
             fetch(Path(temp)/name, url, size, digest, lambda n: None)
     demo = np.zeros((3,128,160,3), dtype=np.uint8)
     for i in range(len(demo)):
@@ -74,6 +76,14 @@ with tempfile.TemporaryDirectory() as temp:
     assert len(tracked) == 3 and all(m.shape == initial.shape for m in tracked)
     assert (tracked[-1] & (demo[-1,:,:,0] > 0)).sum() > initial.sum()*.4
     print('SAM 2.1 tracked a moving object through three frames')
+    import torch
+    with torch.inference_mode():
+        objects = engine.Objects(Path(temp), device='cpu')
+        objects.boxes(demo[0])
+        prop_masks = objects.segment(demo[0], [(1.,'paper',[30.,24.,90.,104.])])
+        assert prop_masks.shape == (1,128,160)
+        print('Foreground detection and box segmentation passed')
+        del objects
 
 from pose import WholeBody
 with tempfile.TemporaryDirectory() as temp:
@@ -104,10 +114,14 @@ with patch.object(engine, 'detectors', return_value=FakeSelector()), \
      patch.object(engine, 'detect', return_value={'masks':masks}), \
      patch.object(engine, 'video_masks', fake_track), \
      patch.object(engine, 'WholeBody', return_value=lambda frame, mask: np.ones((133,3), np.float32)):
+    objects_patch = patch.object(engine, 'Objects')
+    mock_objects = objects_patch.start()
+    mock_objects.return_value.protect.side_effect = lambda frame, pair: np.zeros(frame.shape[:2],bool)
     width, height = Image.open(server.folder/'001.png').size
     selection = np.ones((1,1,height,width), np.float32)
     engine.detect.return_value = {'masks':selection}
     engine.preview(server.folder, (.5,.5), server.progress)
+    objects_patch.stop()
     assert (server.folder/'preview.mp4').stat().st_size > 0
     inputs, originals = engine.controls(server.folder,(384,288),server.progress)
-    assert len(inputs['pose_video']) == len(originals) == 12
+    assert len(inputs['pose_video']) == len(originals) == 25
