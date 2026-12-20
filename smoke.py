@@ -104,7 +104,8 @@ with patch.object(engine, 'detectors', return_value=FakeSelector()), \
      patch.object(engine, 'detect', return_value={'masks':masks}), \
      patch.object(engine, 'video_masks', fake_track), \
      patch.object(engine, 'WholeBody', return_value=lambda frame, mask: np.ones((133,3), np.float32)):
-    selection = np.ones((1,1,240,320), np.float32)
+    width, height = Image.open(server.folder/'001.png').size
+    selection = np.ones((1,1,height,width), np.float32)
     engine.detect.return_value = {'masks':selection}
     engine.preview(server.folder, (.5,.5), server.progress)
     assert (server.folder/'preview.mp4').stat().st_size > 0
