@@ -77,9 +77,15 @@ with tempfile.TemporaryDirectory() as temp:
 
 from pose import WholeBody
 with tempfile.TemporaryDirectory() as temp:
-    name, url, size, digest = next(f for f in files if f[0].endswith('.onnx'))
-    path = Path(temp)/name
-    fetch(path, url, size, digest, lambda n: None)
+    from concurrent.futures import ThreadPoolExecutor
+    def load_part(entry):
+        name, url, size, digest = entry
+        fetch(Path(temp)/name, url, size, digest, lambda n: None)
+
+    parts = [entry for entry in files if entry[0].startswith('pose/')]
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(load_part, parts))
+    path = Path(temp)/'pose/process_checkpoint/pose2d/vitpose_h_wholebody.onnx/end2end.onnx'
     model = WholeBody(path, gpu=False)
     joints = model(demo[0], initial)
     assert joints.shape == (133,3) and np.isfinite(joints).all()

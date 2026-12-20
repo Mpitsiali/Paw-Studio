@@ -27,7 +27,7 @@ def resolve():
         for item in info['siblings']:
             name = item['rfilename']
             if key == 'pose':
-                if name != 'process_checkpoint/pose2d/vitpose_h_wholebody.onnx':
+                if not name.startswith('process_checkpoint/pose2d/vitpose_h_wholebody.onnx/'):
                     continue
             elif key == 'tracker':
                 if name not in {'model.safetensors', 'config.json', 'preprocessor_config.json',
@@ -49,7 +49,7 @@ def resolve():
                 digest = hashlib.sha256(data.content).hexdigest()
             files.append([key + '/' + name, url, item['size'], digest])
         if key == 'pose':
-            assert any(n.startswith('pose/') and n.endswith('.onnx') for n, *_ in files)
+            assert any(n.startswith('pose/') and n.endswith('/end2end.onnx') for n, *_ in files)
             continue
         if key == 'tracker':
             assert any(n == 'tracker/model.safetensors' for n, *_ in files)

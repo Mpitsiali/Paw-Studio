@@ -84,7 +84,7 @@ def preview(folder, point, progress):
     if len(masks) != len(frames):
         raise RuntimeError('Incomplete tracking result')
     release()
-    pose = WholeBody(ROOT/'pose/process_checkpoint/pose2d/vitpose_h_wholebody.onnx')
+    pose = WholeBody(ROOT/'pose/process_checkpoint/pose2d/vitpose_h_wholebody.onnx/end2end.onnx')
     joints = []
     for i, (frame, mask) in enumerate(zip(frames, masks, strict=True)):
         tracker.mask = mask
