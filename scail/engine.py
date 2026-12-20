@@ -1,6 +1,7 @@
 """Private Paw Studio adapter for the pinned Henge graph builder."""
 import json
 import math
+import re
 import os
 from pathlib import Path
 import secrets
@@ -167,12 +168,13 @@ def preview(folder, point, progress):
 def still(name, count, point, method):
     if method == 'character':
         return graph.klein_graph(name+'/photo0.png',[f'{name}/photo{i}.png' for i in range(1,count)],
-            'Photograph this same pet upright on its hind legs, facing forward on a neutral gray background. '
-            'Keep its natural compact animal build, full rounded chest, soft sloping shoulders and '
-            'two relaxed, slightly bent furry forelegs with small rounded paws clear of the body. '
-            'Reproduce the exact size, shape and placement of the muzzle and chest markings, from chin '
-            'to belly, including irregular color boundaries and individual hairs. Preserve the eyes, '
-            'whiskers and paw markings. Soft natural light, fine matte fur. No clothing or human anatomy.',
+            'Photograph this same animal balanced upright on its hind legs on a plain gray background. '
+            'Natural pet proportions: a prominent animal head with both ears fully visible, short neck, '
+            'narrow sloping shoulders, compact rounded ribcage. Continuous fine matte fur covers the entire '
+            'body from the neck down both tapered forelegs. Show two relaxed forelegs slightly apart, '
+            'each ending in a little paw barely wider than its wrist. Preserve the exact boundaries of '
+            'the original muzzle, chest and toe markings. Soft available light, natural whiskers. '
+            'No clothing, accessories, gloves or human anatomy.',
             secrets.randbits(32),prefix=name+'/pet')
 
 
@@ -224,12 +226,18 @@ def motion(name, params, action, reference):
     g = graph.mask_preview_graph(**params,mask={'expand':8,'temporal_expand':0},
                                  filename=name+'/preview.mp4')
     del g['3'],g['4']
-    description = ('A photorealistic upright pet with a compact animal torso, soft rounded shoulders, '
-                   'a full furry chest, and natural tapered forelegs ending in small paws. Its face, muzzle, '
-                   'chest and paw markings retain the exact shape and color of the photographed pet. '
-                   'Fine fur follows the contours of the cheeks, chest and limbs. The pet shares the room’s light direction, color temperature, shadow softness and camera texture. '
-                   'Its forepaws reach, touch and grip objects naturally. '+action)
+    # Describe coat color literally so the clothing word is absent from the model input.
+    action = re.sub(r'(?i)\b(?:black(?: and white)? )?tuxedo (cat|kitten)\b',
+                    r'black and white \1',action)
+    description = ('One small, lifelike upright pet. Its short neck and narrow sloping shoulders flow '
+                   'into a compact furry body. Continuous natural fur extends from the chest down both '
+                   'tapered forelegs to small rounded paws, each barely wider than its wrist. '
+                   'The animal wears nothing. Its ears, muzzle, whiskers, chest patch and toe markings '
+                   'match the reference photograph. Its paws touch and grip objects naturally. '
+                   'The animal shares the scene lighting, shadows, focus and camera texture. '
+                   'Other people remain human. '+action)
     g.update({
+        '22':node('PawMotionGuide',source=['1',0],mask=['2',1],regions=['2',2]),
         '5':node('LoadImage',image=name+'/'+reference),
         '6':node('CheckpointLoaderSimple',ckpt_name='sam3.1_multiplex_fp16.safetensors'),
         '7':node('CLIPTextEncode',clip=['6',1],text='animal'),
@@ -257,7 +265,7 @@ def motion(name, params, action, reference):
         extra = {'previous_frames':previous} if previous else {}
         g[key] = node('WanSCAILToVideo',positive=['16',0],negative=['17',0],vae=['14',0],
             width=params['width'],height=params['height'],length=length,batch_size=1,
-            pose_video=['1',0],pose_video_mask=['9',0],reference_image=['9',2],reference_image_mask=['9',1],
+            pose_video=['22',0],pose_video_mask=['9',0],reference_image=['9',2],reference_image_mask=['9',1],
             clip_vision_output=['19',0],pose_strength=1.,pose_start=0.,pose_end=1.,replacement_mode=True,
             video_frame_offset=done,previous_frame_count=5,**extra)
         g[key+'1'] = node('KSampler',model=['13',0],positive=[key,0],negative=[key,1],latent_image=[key,2],

@@ -7,5 +7,6 @@ needle = '            if bool(object_mask.any()):region=region*(~object_mask).fl
 assert source.count(needle)==1
 source = source.replace(needle,needle+"\n            attention_regions['paw_protected']=object_mask")
 source += "\nfrom .silhouette import PawSilhouette\nNODE_CLASS_MAPPINGS['PawSilhouette']=PawSilhouette\n"
+source += "\nfrom .finish import PawMotionGuide\nNODE_CLASS_MAPPINGS['PawMotionGuide']=PawMotionGuide\n"
 compile(source,str(path),'exec')
 path.write_text(source)

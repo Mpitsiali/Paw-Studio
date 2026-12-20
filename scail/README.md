@@ -19,3 +19,9 @@ The blended export estimates color and exposure shifts from nearby background pa
 ## Automatic pet outline
 
 The source track still drives motion. After generation a second SAM 3.1 pass tracks animals on the raw frames. Only a clear match to the selected performer can extend the final blend. Nearby connected fur and ear shapes can cross the source outline. Detected props remain protected. Missing, ambiguous or excessively large additions fall back to the original mask. This costs extra tracking time, uses the same model cache and runs automatically. The silent raw download still shows the prediction before blending.
+
+## Natural coat test
+
+The driving guide reduces fabric detail and contrast within the original performer. The source remains available to the final blend. Narrow extremities, detected props and the outline retain motion cues. Interior detail correction now responds to the relative sharpness of the original and the render, without sharpening the pet by default. Reference preparation favors a compact animal body and small paws. Black and white cat descriptions are normalized to reduce accidental wardrobe cues.
+
+Try the same flag clip and first photograph. A suitable action is “The small black and white cat reaches out, grips the two top corners of a red flag with its paws and lifts it over its face.” Check the upright preview before rendering. Coat, limb size and natural movement remain generation-dependent.

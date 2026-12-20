@@ -79,3 +79,11 @@ assert out[0,32,40] and not out[0,16,80]
 assert torch.equal(out[1:],base[1:])
 assert torch.equal(PawSilhouette().apply(base,{},{} )[0],base)
 print('Packed SAM tracks, second animal and protected foreground passed')
+
+from finish import PawMotionGuide
+source = torch.rand(3,128,160,3)
+guide, = PawMotionGuide().apply(source,base,{1:base})
+assert torch.equal(guide[base==0],source[base==0])
+assert guide[0,60:90,50:90].std()<source[0,60:90,50:90].std()
+assert torch.equal(PawMotionGuide().apply(source,base,{})[0],source)
+print('Motion guide boundaries, clothing suppression and fallback passed')

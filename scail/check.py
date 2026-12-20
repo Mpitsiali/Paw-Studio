@@ -26,9 +26,16 @@ for node in engine.examples()[-1].values():
     if node['class_type']=='WanSCAILToVideo':
         assert node['inputs']['reference_image']==['9',2]
         assert node['inputs']['reference_image_mask']==['9',1]
-        assert node['inputs']['pose_video']==['1',0]
+        assert node['inputs']['pose_video']==['22',0]
 
 plan = engine.examples()[-1]
 assert plan['33']['inputs']['images'] == plan['30']['inputs']['images']
 assert plan['31']['inputs']['mask'] == ['34',0]
 assert plan['9']['inputs']['subject'] == ['2',1]
+
+assert plan['22']['inputs']['source']==['1',0]
+assert plan['31']['inputs']['source']==['1',0]
+sample = engine.motion('test',engine.shot('test',[720,536,85],[.5,.4],'Draft'),
+                       'A black tuxedo cat raises a flag.','opening.png')
+assert 'black and white cat raises a flag' in sample['16']['inputs']['text']
+assert 'tuxedo' not in sample['16']['inputs']['text']
