@@ -27,3 +27,8 @@ for node in engine.examples()[-1].values():
         assert node['inputs']['reference_image']==['9',2]
         assert node['inputs']['reference_image_mask']==['9',1]
         assert node['inputs']['pose_video']==['1',0]
+
+plan = engine.examples()[-1]
+assert plan['33']['inputs']['images'] == plan['30']['inputs']['images']
+assert plan['31']['inputs']['mask'] == ['34',0]
+assert plan['9']['inputs']['subject'] == ['2',1]

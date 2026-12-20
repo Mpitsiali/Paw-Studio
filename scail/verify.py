@@ -60,3 +60,22 @@ assert .17 < out[1,70,120,0] < .19
 assert .17 < out[2,51,120,0] < .19
 assert .20 < out[2,50,120,0] < .35
 print('Foreground exposure, edge width, protected objects and occlusion passed')
+
+# Use real SAM3 bit packing and synthetic tracks without running inference.
+sys.path.insert(0,'/opt/ComfyUI')
+from comfy.cli_args import args
+args.cpu = True
+from comfy.ldm.sam3.tracker import pack_masks
+from silhouette import PawSilhouette
+base = torch.zeros(3,128,160)
+base[:2,40:110,35:105] = 1
+tracks = torch.zeros(3,2,128,160)
+tracks[:,0,:30,70:100] = 1
+tracks[:,1,30:110,35:105] = 1
+protected = torch.zeros_like(base,dtype=torch.bool)
+protected[1,:40] = True
+out, = PawSilhouette().apply(base,{'paw_protected':protected},{'packed_masks':pack_masks(tracks)})
+assert out[0,32,40] and not out[0,16,80]
+assert torch.equal(out[1:],base[1:])
+assert torch.equal(PawSilhouette().apply(base,{},{} )[0],base)
+print('Packed SAM tracks, second animal and protected foreground passed')

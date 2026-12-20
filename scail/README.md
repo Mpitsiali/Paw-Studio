@@ -15,3 +15,7 @@ The CPU workflow uses temporary placeholder files to validate node connections. 
 Upload the clearest pet photo first, ideally with the face, chest and paws visible. All photos inform the upright preview. The first photo also provides a second masked view to SCAIL-2 for the original markings. The app falls back to one view when the photo mask is empty, tiny or nearly full frame. Motion settings and model weights are unchanged. Compare the preview against the original before rendering. If the preview already shows human shoulders or the wrong chest pattern, use Try another preview.
 
 The blended export estimates color and exposure shifts from nearby background patches across frames. Its transition is confined to the first two mask pixels, with a limited luminance adjustment to keep fur detail. The silent raw export is unchanged for comparison. These steps cannot recreate fur missing from the generated video.
+
+## Automatic pet outline
+
+The source track still drives motion. After generation a second SAM 3.1 pass tracks animals on the raw frames. Only a clear match to the selected performer can extend the final blend. Nearby connected fur and ear shapes can cross the source outline. Detected props remain protected. Missing, ambiguous or excessively large additions fall back to the original mask. This costs extra tracking time, uses the same model cache and runs automatically. The silent raw download still shows the prediction before blending.

@@ -272,7 +272,12 @@ def motion(name, params, action, reference):
             joined = previous
     # Keep the untouched prediction to distinguish missing movement from clipping.
     g['30'] = node('HengeSaveVideo',images=joined,filename=name+'/raw.mp4',trim_frames=params['trim_frames'],fps=24.)
-    g['31'] = node('PawFinish',source=['1',0],generated=joined,mask=['2',1])
+    # Detect actual animal contours after rendering. The source track stays
+    # unchanged for SCAIL-2 conditioning and as the conservative fallback.
+    g['33'] = node('SAM3_VideoTrack',images=joined,model=['6',0],conditioning=['7',0],
+                   detection_threshold=.32,max_objects=4,detect_interval=2)
+    g['34'] = node('PawSilhouette',mask=['2',1],regions=['2',2],animals=['33',0])
+    g['31'] = node('PawFinish',source=['1',0],generated=joined,mask=['34',0])
     g['32'] = node('HengeSaveVideo',images=['31',0],filename=name+'/shot_result.mp4',trim_frames=params['trim_frames'],fps=24.)
     return g
 
