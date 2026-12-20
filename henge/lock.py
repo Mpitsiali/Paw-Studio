@@ -23,6 +23,7 @@ def resolve(files):
 
 if __name__ == '__main__':
     locked = resolve(json.loads(Path('files.json').read_text()))
+    print('Additional GB for existing Henge users',sum(x[2] for x in locked if any(key in x[0] for key in ('character_swap','8step','ffp_')))/1e9)
     print('Persistent GB', sum(x[2] for x in locked)/1e9)
     assert sum(x[2] for x in locked) < 115e9
     Path('models.json').write_text(json.dumps(locked, indent=2))

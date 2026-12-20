@@ -25,7 +25,7 @@ jobs:
           docker cp "$id:/studio/models.json" .
           docker rm "$id"
           docker run --rm --entrypoint python "$IMAGE" -c 'import server, engine, models; assert str(models.ROOT)=="/workspace/henge/models"; assert server.app.test_client().get("/").status_code==401; assert server.app.test_client().get("/health").status_code==200'
-          docker run --rm --entrypoint python "$IMAGE" -c 'import engine; engine.detectors(cpu=True); engine.release_worker()'
+          docker run --rm -i --entrypoint python "$IMAGE" - < henge/verify.py
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io

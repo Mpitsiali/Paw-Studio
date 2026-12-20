@@ -7,3 +7,4 @@
 henge/*
 !henge/*.py
 !henge/files.json
+!henge/index.html

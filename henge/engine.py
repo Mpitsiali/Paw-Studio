@@ -11,7 +11,7 @@ import time
 
 import requests
 import cv2
-from blend import blend
+from blend import blend, obscure
 
 sys.path.append('/app/backend')
 import workflows as graph
@@ -111,6 +111,9 @@ def probe(path):
 
 
 def decode(folder):
+    # HengeLoadShot caches by path. Invalidate the previous clip even when
+    # a new upload has the same resolution and frame count.
+    release_worker()
     for base in ('input','output'):
         path = COMFY/base/folder.name
         if path.exists():
@@ -161,9 +164,15 @@ def preview(folder, point, progress):
     shutil.copyfile(COMFY/'output'/filename,folder/'preview.mp4')
 
 
-def still(name, count, point):
+def still(name, count, point, method):
+    if method == 'character':
+        return graph.klein_graph(name+'/photo0.png',[f'{name}/photo{i}.png' for i in range(1,count)],
+            'Show this exact pet alone upright on its hind legs, facing the viewer on a plain gray background. '
+            'Realistic animal head, compact furry torso and two free forepaws. Match the photos exactly '
+            'including muzzle markings, ear shape, chest patch, eyes and paw colors. No clothing or human anatomy.',
+            secrets.randbits(32),prefix=name+'/pet')
     position = f'{point[0]*100:.0f}% from the left and {point[1]*100:.0f}% from the top'
-    instruction = (f'Edit image 1. Replace only the person at {position} with the pet in the other photos. '
+    instruction = (f'Edit image 1. Remove the entire blurred person including head, hands and clothing at {position}. Fill their place with the pet in the other photos. '
         'Give the pet a compact upright animal body with natural fur and forepaws matching the pose. '
         'Keep exact muzzle markings, whiskers, ear shape, chest patch and paw colors. No clothing or human hands. Match scene lighting. Keep the camera, '
         'other people, background, microphones and handheld objects unchanged.')
@@ -171,20 +180,18 @@ def still(name, count, point):
                              instruction,secrets.randbits(32),prefix=name+'/pet')
 
 
-def prepare_opening(folder, progress):
-    progress('Placing your pet in the scene',18)
+def prepare_opening(folder, progress, method):
+    progress('Placing your pet in the scene' if method=='scene' else 'Preparing upright pet',18)
     dest = COMFY/'input'/folder.name
-    shutil.copyfile(folder/'001.png',dest/'first.png')
+    for old in dest.glob('photo*.png'):
+        old.unlink()
     photos = sorted(folder.glob('photo*'))
     for i,photo in enumerate(photos):
         if photo.read_bytes()[:3] not in (b'\xff\xd8\xff',b'\x89PN',b'RIF'):
             raise ValueError('Use JPEG, PNG or WebP photos.')
         ff('-protocol_whitelist','file','-i',photo,'-frames:v','1','-vf',
            "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",dest/f'photo{i}.png')
-    result = execute(still(folder.name,len(photos),json.loads((folder/'point').read_text())))
-    image = result['47']['images'][0]
     first = cv2.imread(str(folder/'001.png'))
-    edit = cv2.imread(str(COMFY/'output'/image['subfolder']/image['filename']))
     mask = cv2.imread(str(folder/'mask.png'),cv2.IMREAD_GRAYSCALE)
     h,w = first.shape[:2]
     mh,mw = mask.shape
@@ -193,23 +200,51 @@ def prepare_opening(folder, progress):
     mask = mask[y:mh-y,x:mw-x]/255.
     if mask.mean()<.002:
         raise ValueError('Select the person again. The first frame needs a visible subject.')
-    if not cv2.imwrite(str(dest/'opening.png'),blend(first,edit,mask)):
+    if not cv2.imwrite(str(dest/'first.png'),obscure(first,mask)):
+        raise ValueError('Could not prepare the frame.')
+    result = execute(still(folder.name,len(photos),json.loads((folder/'point').read_text()),method))
+    image = result['47']['images'][0]
+    edit = cv2.imread(str(COMFY/'output'/image['subfolder']/image['filename']))
+    if method == 'scene':
+        edit = blend(first,edit,mask)
+    if not cv2.imwrite(str(dest/'opening.png'),edit):
         raise ValueError('Could not save preview.')
     shutil.copyfile(dest/'opening.png',folder/'opening.png')
 
 
-def motion(name, params):
-    ref = name+'/opening.png'
-    plan = graph.h3_graph(**params,refs=[ref],first_frame=ref,profile='motion_tara',
-        prompt=('motion_transfer: Replace the selected performer in <Video 1> with the upright pet '
-                'shown in <Picture 1>. Follow the exact gestures, timing and head motion. Keep fur '
-                'markings, muzzle and chest consistent. Move the mouth with speech. Forepaws grip objects '
-                'where the hands do. Keep the pet hidden when a foreground object covers it. Preserve '
-                'the paper, flag, microphones, other '
-                'people, background and camera movement. Objects pass naturally in front of the pet.'),
-        seed=secrets.randbits(32),steps=4,representation='mask',conditioning_mode='tara',turbo='dmad4')
-
-
+def motion(name, params, method, count, reference='opening.png'):
+    refs = [name+'/'+reference]
+    if method == 'scene':
+        profile, turbo, steps = graph.FFP_PROFILE, 'dmad4', 4
+        prompt = ('vfx_edit: Replace the selected person entirely with the realistic upright pet in '
+                  '<Picture 1>, including head, clothing, arms and hands, maintaining the original gestures, '
+                  'timing, camera, other people and foreground objects. <Picture 1> shows the edited opening '
+                  'frame. Carry its appearance through every frame, with paws holding objects naturally.')
+    elif method == 'character':
+        profile, turbo, steps = 'character', 'dmd8', 8
+        refs.extend(f'{name}/photo{i}.png' for i in range(count))
+        originals = ', '.join(f'<Picture {i+2}>' for i in range(count))
+        anchor = params['bindings'][0]['anchors'][0]
+        prompt = (f"body_swap: Replace the entire performer marked by the blur at {anchor['x']:.0%} "
+                  f"across and {anchor['y']:.0%} down in the opening frame with <Subject 1>. "
+                  f"<Subject 1> is the upright animal in <Picture 1>. The original pet photos {originals} "
+                  "define the exact fur, muzzle pattern, chest markings, ears and paw colors. "
+                  "summary: Recreate the same scene with only that performer replaced. "
+                  "detailed_description: [Shot 1] The pet has a natural animal head, a compact furry torso "
+                  "and two forepaws. No human face, suit, fingers or skin. Match the original posture, gaze, "
+                  "speech, arm gestures and timing. Keep held objects in the paws and let objects hide the "
+                  "pet when crossing in front. Keep all other people, lighting and camera motion unchanged.")
+    else:
+        raise ValueError('Unknown replacement method.')
+    # Add Guide supplies motion. Do not initialize the video latent with the human.
+    plan = graph.h3_graph(**params,refs=refs,profile=profile,prompt=prompt,seed=secrets.randbits(32),
+        steps=steps,representation='original',conditioning_mode='guide',guide_context=False,turbo=turbo)
+    # Use the track for local editing and compositing, independent of latent sampling.
+    guide = plan['8']['inputs']
+    guide.update(representation='mask',mask_settings=json.dumps({'expand':max(16,round(min(params['width'],params['height'])*.045))}))
+    if method == 'character':
+        plan['901'] = graph.node('PawGuide',source=['7',0],mask=['8',1])
+        plan['9']['inputs']['guide'] = ['901',0]
     plan['900'] = graph.node('PawComposite',source=['7',0],generated=plan['17']['inputs']['images'],mask=['8',1])
     plan['17']['inputs']['images'] = ['900',0]
     del plan['18']
@@ -218,16 +253,25 @@ def motion(name, params):
 
 def examples():
     params = shot('test',[720,536,107],[.5,.4],'Draft')
-    return [still('test',2,[.5,.4]),motion('test',params),
-            tracking(params,'test/preview.mp4')]
+    return [still('test',2,[.5,.4],'scene'),motion('test',params,'scene',2),
+            tracking(params,'test/preview.mp4'),still('test',2,[.5,.4],'character'),
+            motion('test',params,'character',2)]
 
 
-def generate(folder, quality, progress, use_opening=False):
+def generate(folder, quality, progress, method, use_opening=False):
     if not use_opening:
-        prepare_opening(folder,progress)
+        prepare_opening(folder,progress,method)
     progress('Transferring movement',45)
     params = settings(folder,quality)
-    execute(motion(folder.name,params))
+    count = len(list(folder.glob('photo*')))
+    # Give each render a distinct cache key without reloading model weights.
+    dest = COMFY/'input'/folder.name
+    reference = 'render-'+secrets.token_hex(8)+'.png'
+    shutil.copyfile(dest/'opening.png',dest/reference)
+    try:
+        execute(motion(folder.name,params,method,count,reference))
+    finally:
+        (dest/reference).unlink(missing_ok=True)
     progress('Restoring sound',95)
     rendered = COMFY/'output'/folder.name/'shot_result.mp4'
     if probe(rendered)[2] != params['trim_frames']:

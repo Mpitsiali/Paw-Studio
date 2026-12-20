@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
         engine.execute = fake
         engine.preview(folder,[.48,.33],print)
         shutil.copyfile('animal.jpg',folder/'photo0')
-        engine.generate(folder,'Draft',print)
+        for method in ('scene','character'):
+            engine.generate(folder,'Draft',print,method)
         assert engine.probe(folder/'pet.mp4') == json.loads((folder/'size').read_text())
         print(source,engine.probe(folder/'pet.mp4'))

@@ -11,7 +11,7 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git /opt/ComfyUI && git 
 RUN python -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/torch.txt && python -m pip install --no-cache-dir -c /tmp/torch.txt -r /opt/ComfyUI/requirements.txt -r /opt/ComfyUI/custom_nodes/bfsnodes/requirements.txt -r /app/backend/requirements.txt Flask==3.1.3 waitress==3.0.2
 COPY henge/install.py henge/blend.py ./
 RUN python install.py
-COPY idle.py server.py models.py index.html henge/engine.py henge/check.py ./
+COPY idle.py henge/server.py models.py henge/index.html henge/engine.py henge/check.py ./
 RUN sed -i 's/opening.webp/opening.png/g' server.py && sed -i 's|/workspace/pet-studio|/workspace/henge/models|g' server.py models.py && sed -i 's/0.5–10 seconds/0.5–10 seconds · experimental/g' index.html && python check.py && python -c "import server, torch; assert torch.version.cuda"
 EXPOSE 7860
 HEALTHCHECK CMD python -c "import requests;requests.get('http://127.0.0.1:7860/health',timeout=5).raise_for_status()"

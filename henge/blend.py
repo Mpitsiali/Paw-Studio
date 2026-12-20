@@ -32,3 +32,30 @@ class PawComposite:
             frames = [x[i].detach().cpu().float().numpy() for x in (source,generated,mask)]
             result[i] = torch.from_numpy(blend(*frames))
         return (result,)
+
+
+def obscure(frame,mask):
+    """Suppress source identity while keeping coarse pose and protected pixels."""
+    h,w = frame.shape[:2]
+    side = max(1,min(w,h)//20)
+    small = cv2.resize(frame,(max(1,w//side),max(1,h//side)),interpolation=cv2.INTER_AREA)
+    blurred = cv2.resize(small,(w,h),interpolation=cv2.INTER_LINEAR)
+    return blend(frame,blurred,mask)
+
+
+class PawGuide:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {'required':{'source':('IMAGE',),'mask':('MASK',)}}
+
+    RETURN_TYPES = ('IMAGE',)
+    FUNCTION = 'apply'
+    CATEGORY = 'Paw'
+
+    def apply(self,source,mask):
+        import torch
+        result = torch.empty_like(source,device='cpu')
+        for i in range(len(source)):
+            frames = [x[i].detach().cpu().float().numpy() for x in (source,mask)]
+            result[i] = torch.from_numpy(obscure(*frames))
+        return (result,)
