@@ -55,6 +55,16 @@ class SilhouetteTests(unittest.TestCase):
         result,_ = extend(self.base,[merged],self.props)
         np.testing.assert_array_equal(result,self.base)
 
+    def test_tall_ears_on_partially_visible_subject(self):
+        base = np.zeros((512,672),np.float32)
+        base[130:250,260:390] = 1
+        pet = base.astype(np.uint8)
+        for x in (260,350):
+            cv2.fillPoly(pet,[np.int32([[x,130],[x+10,75],[x+40,130]])],1)
+        result,_ = extend(base,[pet],np.zeros_like(pet,dtype=bool))
+        self.assertEqual(result[80,270],1)
+        self.assertEqual(result[80,360],1)
+
     def test_lower_resolution(self):
         result,_ = extend(self.base,[self.main[::2,::2]],self.props)
         self.assertEqual(result[46,90],1)

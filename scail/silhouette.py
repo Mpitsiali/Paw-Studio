@@ -37,7 +37,7 @@ def extend(base, candidates, protected, previous=None):
     # A distant extension is more likely a merged background object. Reject
     # that connected addition as a whole instead of cutting through its tip.
     distance = cv2.distanceTransform((~person).astype(np.uint8),cv2.DIST_L2,5)
-    limit = min(.14*min(h,w),.27*np.sqrt(size))
+    limit = .14*min(h,w)
     count,labels,stats,_ = cv2.connectedComponentsWithStats(extra.astype(np.uint8))
     far = np.bincount(labels[distance>limit],minlength=count)
     touch = np.bincount(labels[distance<=1.5],minlength=count)
