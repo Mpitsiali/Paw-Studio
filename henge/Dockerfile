@@ -1,5 +1,5 @@
 FROM pytorch/pytorch:2.14.0-cuda13.0-cudnn9-runtime
-ENV COMFY_ROOT=/opt/ComfyUI HENGE_MODELS_DIR=/opt/ComfyUI/models PYTHONUNBUFFERED=1
+ENV PIP_BREAK_SYSTEM_PACKAGES=1 COMFY_ROOT=/opt/ComfyUI HENGE_MODELS_DIR=/opt/ComfyUI/models PYTHONUNBUFFERED=1
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ffmpeg ca-certificates libgl1 libglib2.0-0 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 WORKDIR /studio
 COPY henge/files.json henge/lock.py ./
@@ -9,6 +9,8 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git /opt/ComfyUI && git 
  && git clone https://github.com/alisson-anjos/ComfyUI-BFSNodes.git /opt/ComfyUI/custom_nodes/bfsnodes && git -C /opt/ComfyUI/custom_nodes/bfsnodes checkout 6df4276ae9666e70a54be28c605338390010ce8a && rm -rf /opt/ComfyUI/custom_nodes/bfsnodes/.git \
  && ln -s /app/backend/comfy_nodes/henge /opt/ComfyUI/custom_nodes/henge
 RUN python -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/torch.txt && python -m pip install --no-cache-dir -c /tmp/torch.txt -r /opt/ComfyUI/requirements.txt -r /opt/ComfyUI/custom_nodes/bfsnodes/requirements.txt -r /app/backend/requirements.txt Flask==3.1.3 waitress==3.0.2
+COPY henge/install.py henge/blend.py ./
+RUN python install.py
 COPY idle.py server.py models.py index.html henge/engine.py henge/check.py ./
 RUN sed -i 's/opening.webp/opening.png/g' server.py && sed -i 's|/workspace/pet-studio|/workspace/henge/models|g' server.py models.py && sed -i 's/0.5–10 seconds/0.5–10 seconds · experimental/g' index.html && python check.py && python -c "import server, torch; assert torch.version.cuda"
 EXPOSE 7860

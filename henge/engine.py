@@ -10,6 +10,8 @@ import sys
 import time
 
 import requests
+import cv2
+from blend import blend
 
 sys.path.append('/app/backend')
 import workflows as graph
@@ -32,7 +34,7 @@ def preflight():
     release_worker()
 
 
-def detectors():
+def detectors(cpu=False):
     global worker
     if worker and worker.poll() is None:
         return
@@ -43,7 +45,7 @@ def detectors():
             path.symlink_to(CACHE/name)
     env = {k:v for k,v in os.environ.items() if not k.startswith(('RUNPOD_', 'STUDIO_'))}
     worker = subprocess.Popen([sys.executable, 'main.py', '--listen', '127.0.0.1',
-        '--port', '8189', '--disable-all-custom-nodes', '--whitelist-custom-nodes',
+        '--port', '8189', *(['--cpu'] if cpu else []), '--disable-all-custom-nodes', '--whitelist-custom-nodes',
         'henge', 'bfsnodes'], cwd=COMFY, env=env)
     try:
         for _ in range(180):
@@ -133,7 +135,7 @@ def shot(name, size, point, quality):
     return dict(video=name+'/shot.mp4',width=width,height=height,length=graph.grid_frames(n),
         trim_frames=n,bindings=[dict(id='speaker',label='speaker',color='green',hex='#00ff00',
         picture_slots=[1],anchors=[anchor])],source_kind='human',segment_start=0.,
-        preserve_objects=['microphone'])
+        preserve_objects=['microphone','sheet of paper','flag'])
 
 
 def settings(folder, quality):
@@ -141,19 +143,29 @@ def settings(folder, quality):
                 json.loads((folder/'point').read_text()),quality)
 
 
+def tracking(params, filename):
+    plan = graph.mask_preview_graph(**params, mask={}, filename=filename)
+    plan['5'] = graph.node('MaskToImage',mask=['2',1])
+    plan['6'] = graph.node('ImageFromBatch',image=['5',0],batch_index=0,length=1)
+    plan['7'] = graph.node('SaveImage',images=['6',0],filename_prefix=filename[:-4]+'_mask')
+    return plan
+
+
 def preview(folder, point, progress):
     (folder/'point').write_text(json.dumps(point))
     progress('Following the selected person',25)
     filename = folder.name+'/preview.mp4'
-    execute(graph.mask_preview_graph(**settings(folder,'Draft'), mask={}, filename=filename))
+    result = execute(tracking(settings(folder,'Draft'), filename))
+    entry = result['7']['images'][0]
+    shutil.copyfile(COMFY/'output'/entry['subfolder']/entry['filename'], folder/'mask.png')
     shutil.copyfile(COMFY/'output'/filename,folder/'preview.mp4')
 
 
 def still(name, count, point):
     position = f'{point[0]*100:.0f}% from the left and {point[1]*100:.0f}% from the top'
     instruction = (f'Edit image 1. Replace only the person at {position} with the pet in the other photos. '
-        'Give the pet a realistic upright body with natural fur and paws matching the human pose. '
-        'Preserve its animal head, markings, coat and proportions. Match scene lighting. Keep the camera, '
+        'Give the pet a compact upright animal body with natural fur and forepaws matching the pose. '
+        'Keep exact muzzle markings, whiskers, ear shape, chest patch and paw colors. No clothing or human hands. Match scene lighting. Keep the camera, '
         'other people, background, microphones and handheld objects unchanged.')
     return graph.klein_graph(name+'/first.png',[f'{name}/photo{i}.png' for i in range(count)],
                              instruction,secrets.randbits(32),prefix=name+'/pet')
@@ -171,24 +183,43 @@ def prepare_opening(folder, progress):
            "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",dest/f'photo{i}.png')
     result = execute(still(folder.name,len(photos),json.loads((folder/'point').read_text())))
     image = result['47']['images'][0]
-    shutil.copyfile(COMFY/'output'/image['subfolder']/image['filename'],dest/'opening.png')
+    first = cv2.imread(str(folder/'001.png'))
+    edit = cv2.imread(str(COMFY/'output'/image['subfolder']/image['filename']))
+    mask = cv2.imread(str(folder/'mask.png'),cv2.IMREAD_GRAYSCALE)
+    h,w = first.shape[:2]
+    mh,mw = mask.shape
+    scale = min(mw/w,mh/h)
+    x,y = round((mw-w*scale)/2),round((mh-h*scale)/2)
+    mask = mask[y:mh-y,x:mw-x]/255.
+    if mask.mean()<.002:
+        raise ValueError('Select the person again. The first frame needs a visible subject.')
+    if not cv2.imwrite(str(dest/'opening.png'),blend(first,edit,mask)):
+        raise ValueError('Could not save preview.')
     shutil.copyfile(dest/'opening.png',folder/'opening.png')
 
 
 def motion(name, params):
     ref = name+'/opening.png'
-    return graph.h3_graph(**params,refs=[ref],first_frame=ref,profile='motion_tara',
+    plan = graph.h3_graph(**params,refs=[ref],first_frame=ref,profile='motion_tara',
         prompt=('motion_transfer: Replace the selected performer in <Video 1> with the upright pet '
                 'shown in <Picture 1>. Follow the exact gestures, timing and head motion. Keep fur '
-                'markings, paws and face consistent. Preserve the paper, flag, microphones, other '
+                'markings, muzzle and chest consistent. Move the mouth with speech. Forepaws grip objects '
+                'where the hands do. Keep the pet hidden when a foreground object covers it. Preserve '
+                'the paper, flag, microphones, other '
                 'people, background and camera movement. Objects pass naturally in front of the pet.'),
         seed=secrets.randbits(32),steps=4,representation='mask',conditioning_mode='tara',turbo='dmad4')
+
+
+    plan['900'] = graph.node('PawComposite',source=['7',0],generated=plan['17']['inputs']['images'],mask=['8',1])
+    plan['17']['inputs']['images'] = ['900',0]
+    del plan['18']
+    return plan
 
 
 def examples():
     params = shot('test',[720,536,107],[.5,.4],'Draft')
     return [still('test',2,[.5,.4]),motion('test',params),
-            graph.mask_preview_graph(**params,mask={},filename='test/preview.mp4')]
+            tracking(params,'test/preview.mp4')]
 
 
 def generate(folder, quality, progress, use_opening=False):
