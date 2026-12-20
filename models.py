@@ -11,7 +11,8 @@ import requests
 
 ROOT = Path('/workspace/pet-studio')
 LOCK = Path('models.json')
-REPOS = {'pet': 'black-forest-labs/FLUX.2-klein-4B',
+REPOS = {'tracker': 'facebook/sam2.1-hiera-small',
+         'pet': 'black-forest-labs/FLUX.2-klein-4B',
          'motion': 'Wan-AI/Wan2.2-Animate-14B-Diffusers'}
 
 
@@ -24,7 +25,11 @@ def resolve():
         assert not info.get('gated') and info.get('cardData', {}).get('license') == 'apache-2.0'
         for item in info['siblings']:
             name = item['rfilename']
-            if name != 'model_index.json' and name.split('/')[0] not in {
+            if key == 'tracker':
+                if name not in {'model.safetensors', 'config.json', 'preprocessor_config.json',
+                                'processor_config.json', 'video_preprocessor_config.json'}:
+                    continue
+            elif name != 'model_index.json' and name.split('/')[0] not in {
                 'scheduler', 'tokenizer', 'transformer', 'vae', 'text_encoder',
                 'image_encoder', 'image_processor', 'feature_extractor'
             }:
@@ -39,6 +44,9 @@ def resolve():
                 data.raise_for_status()
                 digest = hashlib.sha256(data.content).hexdigest()
             files.append([key + '/' + name, url, item['size'], digest])
+        if key == 'tracker':
+            assert any(n == 'tracker/model.safetensors' for n, *_ in files)
+            continue
         for part in ('transformer', 'vae', 'text_encoder'):
             assert any(n.startswith(f'{key}/{part}/') and n.endswith('.safetensors')
                        for n, *_ in files)

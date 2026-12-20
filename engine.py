@@ -11,6 +11,7 @@ from torchvision.models import detection as det
 from diffusers import Flux2KleinPipeline, WanAnimatePipeline, AutoencoderKLWan
 
 from models import ROOT
+from tracking import Tracker, video_masks
 
 FPS = 12
 LIMIT = 60
@@ -51,26 +52,20 @@ def decode(folder):
     return frames
 
 
-def detect(model, frame):
+def detect(model, frame, threshold=.65):
     tensor = torch.from_numpy(frame).permute(2, 0, 1).cuda().float()/255
     pred = model([tensor])[0]
-    take = ((pred['labels'] == 1) & (pred['scores'] > .65)).nonzero().flatten()[:12]
+    take = ((pred['labels'] == 1) & (pred['scores'] > threshold)).nonzero().flatten()[:12]
     return {k: v[take].cpu().numpy() for k, v in pred.items()}
 
 
-def select(pred, point=None, previous=None):
-    masks = pred['masks'][:, 0] > .5
-    if point is not None:
-        x, y = point
-        for mask in masks:
-            if mask[min(int(y*mask.shape[0]), mask.shape[0]-1),
-                    min(int(x*mask.shape[1]), mask.shape[1]-1)]:
-                return mask
-        raise ValueError('Click inside a visible person on the first frame.')
-    scores = [(m & previous).sum()/max(1, (m | previous).sum()) for m in masks]
-    if not scores or max(scores) < .16:
-        raise ValueError('Lost sight of the person. Try a shorter, clearer clip.')
-    return masks[np.argmax(scores)]
+def select(pred, point):
+    x, y = point
+    for mask in pred['masks'][:, 0] > .5:
+        if mask[min(int(y*mask.shape[0]), mask.shape[0]-1),
+                min(int(x*mask.shape[1]), mask.shape[1]-1)]:
+            return mask
+    raise ValueError('Click inside a visible person on the first frame.')
 
 
 @torch.inference_mode()
@@ -83,13 +78,8 @@ def preview(folder, point):
     Image.fromarray(frame).save(folder/'preview.jpg', quality=92)
 
 
-def skeleton(frame, mask, pred):
-    ys, xs = np.where(mask)
-    box = np.array([xs.min(), ys.min(), xs.max(), ys.max()])
-    if not len(pred['boxes']):
-        raise ValueError('Could not see the pose. Try a full-body clip.')
-    idx = np.linalg.norm(pred['boxes']-box, axis=1).argmin()
-    points = pred['keypoints'][idx, :, :2].astype(int).tolist()
+def skeleton(frame, mask, points):
+    ys, _ = np.where(mask)
     points.append(((np.array(points[5])+points[6])//2).tolist())
     edges = [(17,6),(17,5),(6,8),(8,10),(5,7),(7,9),(17,12),(12,14),
              (14,16),(17,11),(11,13),(13,15),(17,0),(0,2),(2,4),(0,1),(1,3)]
@@ -105,18 +95,21 @@ def skeleton(frame, mask, pred):
 
 
 def controls(folder, size, progress):
-    masks, poses = detectors()
-    masks.cuda()
-    poses.cuda()
+    poses = det.keypointrcnn_resnet50_fpn(weights='DEFAULT').eval().cuda()
     mask = np.load(folder/'selection.npy')
     inputs = {k: [] for k in ('pose_video','face_video','mask_video','background_video')}
     originals = []
     paths = sorted(folder.glob('*.png'))
-    for i, path in enumerate(paths):
-        frame = np.array(Image.open(path).convert('RGB'))
-        if i:
-            mask = select(detect(masks, frame), previous=mask)
-        pose, face = skeleton(frame, mask, detect(poses, frame))
+    frames = [np.array(Image.open(path).convert('RGB')) for path in paths]
+    progress('Following the selected person', 3)
+    tracked = video_masks(frames, mask, ROOT/'tracker')
+    for i, (frame, candidate) in enumerate(zip(frames, tracked, strict=True)):
+        if i == 0:
+            tracker = Tracker(frame, mask)
+        else:
+            mask = tracker.advance(frame, candidate, i/FPS)
+        points = tracker.pose(detect(poses, frame, .35), i/FPS)
+        pose, face = skeleton(frame, mask, points)
         region = cv2.dilate(mask.astype('uint8'), np.ones((65,65), np.uint8))
         background = frame.copy()
         background[region > 0] = 127

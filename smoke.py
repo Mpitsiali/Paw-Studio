@@ -37,7 +37,7 @@ masks[0,0,:50] = 1
 masks[1,0,50:] = 1
 mask = engine.select({'masks':masks}, (.3,.7))
 assert mask[70,30] and not mask[30,30]
-assert np.array_equal(mask, engine.select({'masks':masks[::-1]}, previous=mask))
+assert np.array_equal(mask, masks[1,0].astype(bool))
 
 from unittest.mock import patch
 from PIL import Image
@@ -55,3 +55,22 @@ assert response.status_code == 200 and server.idle.busy
 assert b'ftyp' in response.data[:32]
 response.close()
 assert not server.idle.busy
+
+# Exercise actual offline video inference with a temporary copy of the exact
+# tracker weights. No paid GPU, uploaded media or weight redistribution.
+import tempfile
+from models import fetch
+from tracking import video_masks
+
+with tempfile.TemporaryDirectory() as temp:
+    for name, url, size, digest in files:
+        if name.startswith('tracker/'):
+            fetch(Path(temp)/name, url, size, digest, lambda n: None)
+    demo = np.zeros((3,128,160,3), dtype=np.uint8)
+    for i in range(len(demo)):
+        demo[i,24:104,30+i*4:90+i*4] = [255,170,40]
+    initial = demo[0,:,:,0] > 0
+    tracked = list(video_masks(list(demo), initial, Path(temp)/'tracker', device='cpu'))
+    assert len(tracked) == 3 and all(m.shape == initial.shape for m in tracked)
+    assert (tracked[-1] & (demo[-1,:,:,0] > 0)).sum() > initial.sum()*.4
+    print('SAM 2.1 tracked a moving object through three frames')
