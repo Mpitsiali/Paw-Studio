@@ -52,6 +52,16 @@ def progress(message, percent):
 def setup():
     if not password or not all(os.getenv(k) for k in ('RUNPOD_POD_ID','RUNPOD_API_KEY')):
         raise ValueError('Missing password or pod credentials. Stop the pod in Runpod.')
+    progress('Checking storage', 0)
+    try:
+        if models.ROOT.is_symlink():
+            raise OSError('Invalid cache mount')
+        models.ROOT.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=models.ROOT) as probe:
+            probe.write(b'check')
+            probe.flush()
+    except OSError as exc:
+        raise ValueError('Cannot write to /workspace/pet-studio. Stop the pod and check the volume permissions.') from exc
     import engine
     engine.preflight()
     progress('Checking saved files', 0)

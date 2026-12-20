@@ -8,8 +8,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 COPY requirements.txt .
 RUN pip install -r requirements.txt && pip check && pip freeze > installed.txt
 COPY *.py index.html ./
+RUN python boot_test.py
 RUN python models.py && python -m unittest -v && python smoke.py
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health',timeout=3)"
-CMD ["python","start.py"]
+CMD ["python","/app/start.py"]
