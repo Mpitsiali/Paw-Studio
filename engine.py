@@ -14,6 +14,7 @@ from models import ROOT
 from tracking import Tracker, video_masks, visible_masks
 from foreground import Objects, microphones, edit_region, seated_scene
 from pose import WholeBody
+from scene_reference import opening_edit, condition_opening
 
 FPS = 25
 LIMIT = 10 * FPS
@@ -180,7 +181,7 @@ def seated(folder):
         return bool(data['seated'])
 
 
-def upright(folder, size):
+def pet_editor(folder):
     photos = []
     for path in sorted(folder.glob('photo*')):
         with Image.open(path, formats=['JPEG','PNG','WEBP']) as photo:
@@ -191,6 +192,28 @@ def upright(folder, size):
             photos.append(pic)
     editor = Flux2KleinPipeline.from_pretrained(str(ROOT/'pet'), torch_dtype=torch.bfloat16)
     editor.to('cuda')
+    return editor, photos
+
+
+@torch.inference_mode()
+def prepare_opening(folder, progress):
+    with np.load(folder/'selection.npz') as data:
+        mask = data['masks'][0].copy()
+        front = data['protected'][0].copy()
+        sitting = bool(data['seated'])
+    if not mask.any():
+        raise ValueError('The person is hidden at the start. Use the normal video mode.')
+    frame = Image.open(folder/'001.png').convert('RGB')
+    progress('Preparing the pet photos', 10)
+    editor, photos = pet_editor(folder)
+    progress('Placing your pet in the scene', 40)
+    scene = opening_edit(frame, mask, front, sitting, photos, editor)
+    # Keep previews out of the numbered PNG sequence.
+    scene.save(folder/'opening.webp', lossless=True)
+
+
+def upright(folder, size):
+    editor, photos = pet_editor(folder)
     posture = ('Seated naturally on its haunches, with a compact animal torso and both front paws '
                'resting forward on a low ledge, ready to gesture. Frame its head, ears, chest and paws.'
                if seated(folder) else
@@ -234,14 +257,20 @@ def release():
 
 
 @torch.inference_mode()
-def generate(folder, quality, progress):
+def generate(folder, quality, progress, use_opening=False):
     edge, steps = OPTIONS[quality]
     with Image.open(folder/'001.png') as im:
         size = tuple(max(64, round(edge*x/max(im.size)/16)*16) for x in im.size)
     inputs, originals = controls(folder, size, progress)
     release()
     progress('Preparing your pet', 22)
-    ref = upright(folder, size)
+    if use_opening:
+        with np.load(folder/'selection.npz') as data:
+            first = data['masks'][0].copy()
+        scene = Image.open(folder/'opening.webp').convert('RGB')
+        ref, originals[0] = condition_opening(scene, first, inputs, size)
+    else:
+        ref = upright(folder, size)
     release()
     progress('Preparing motion', 35)
     with np.load(folder/'selection.npz') as data:

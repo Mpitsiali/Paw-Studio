@@ -125,3 +125,41 @@ with patch.object(engine, 'detectors', return_value=FakeSelector()), \
     assert (server.folder/'preview.mp4').stat().st_size > 0
     inputs, originals = engine.controls(server.folder,(384,288),server.progress)
     assert len(inputs['pose_video']) == len(originals) == 25
+
+# A preview must be reusable without another image edit, and its pixels must
+# actually reach the video writer. Supply a red edit and mock black video.
+from types import SimpleNamespace
+import io
+import cv2
+import time
+
+server.state.update(ready=True, preview=True, clip=True, video=False)
+def post_job(name, data):
+    return client.post('/job/'+name, auth=auth, headers={'X-Studio':'1'},data=data)
+
+def wait_for_job():
+    for _ in range(600):
+        if not server.idle.busy:
+            assert not server.state['error'], server.state
+            return
+        time.sleep(.05)
+    raise RuntimeError('Preview test timed out')
+
+with patch.object(engine,'pet_editor') as editor, patch.object(engine,'animate') as render:
+    editor.return_value = (lambda **kw: SimpleNamespace(images=[Image.new('RGB',(960,720),'red')]), [])
+    render.return_value = [Image.new('RGB',(384,288),'black') for _ in range(25)]
+    assert post_job('opening', {'photos':(io.BytesIO(b'test'),'photo.jpg'),'quality':'Draft'}).status_code == 202
+    wait_for_job()
+    assert server.state['opening']
+    assert client.get('/file/opening',auth=auth).status_code == 200
+    assert post_job('render', {'quality':'Draft','opening':'old'}).status_code == 409
+    assert post_job('render', {'quality':'Draft','opening':server.state['opening']}).status_code == 202
+    wait_for_job()
+    editor.assert_called_once()
+    render.assert_called_once()
+    assert render.call_args.args[1]['mask_video'][0].getbbox() is None
+    cap = cv2.VideoCapture(str(server.folder/'pet.mp4'))
+    ok, frame = cap.read()
+    cap.release()
+    assert ok and frame[144,192,2] > 230
+    print('Opening preview, stale selection rejection and first-frame reuse passed')

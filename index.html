@@ -16,6 +16,9 @@ select,button{background:#373a40;color:white;border:0;border-radius:12px;padding
 button:disabled,fieldset:disabled{opacity:.52;cursor:default}fieldset{border:0;padding:0;margin:0;min-width:0}
 progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8px;z-index:2;background:#ffdea2;color:#292011}
 #err{color:#ffc19d}p:empty,[hidden]{display:none!important}
+details{margin:14px 0;padding:12px 16px;border:1px solid #44474c;border-radius:12px}
+summary{cursor:pointer}details button{margin:12px 0}#still{width:100%;max-height:46vh;object-fit:contain}
+#accept{padding:10px 0;text-align:left;background:none;border:0}#use{accent-color:#c3fd80}
 </style>
 <main><h1>Paw<span> Studio</span></h1>
 <aside id="warning" hidden><span id="note"></span> <button id="stay">Keep working</button></aside>
@@ -27,6 +30,15 @@ progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8
 </div>
 <div id="pick" hidden><p id="hint">Click the person to replace</p><img id="frame" alt="First frame"><video id="tracked" hidden controls autoplay muted loop playsinline></video><button id="again" hidden>Change selection</button></div>
 <p>Quality &nbsp;<select id="quality"><option>Draft</option><option>Standard</option><option>High</option></select></p>
+<details id="advanced" hidden>
+<summary>Advanced settings</summary>
+<small>Try placing your pet directly in the first frame. This uses GPU time for one image. Check the result before rendering the video.</small>
+<button id="prepare">Preview pet in scene</button>
+<div id="review" hidden>
+<img id="still" alt="Your pet in the opening scene">
+<label id="accept"><input type="checkbox" id="use"> Use this opening frame for the video</label>
+<small>Experimental. Later frames may look different.</small>
+</div></details>
 <button class="primary" id="generate" disabled>Generate Video</button>
 </fieldset>
 <div aria-live="polite"><p id="msg">Opening studio…</p><progress id="bar" max="100"></progress><p id="err"></p></div>
@@ -36,6 +48,7 @@ progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8
 <script>
 const $=id=>document.getElementById(id)
 const post=(path,body)=>fetch('/'+path,{method:'POST',headers:{'X-Studio':'1'},body})
+let opening=null,waiting=false
 let changing=false,active=false,last=0,seq=0,urls=[]
 function touch(force=false){
  if(force||Date.now()-last>10000){
@@ -70,7 +83,20 @@ async function poll(){
    const url='/file/'+(show?'preview':'clip')+'?v='+s.version
    if(el.getAttribute('src')!==url)el.src=url
   }
+  if(s.opening!==opening){
+   $('use').checked=false
+   opening=null
+   if(waiting&&s.opening&&!s.busy){
+    opening=s.opening
+    $('still').src='/file/opening?v='+opening
+   }
+  }
+  if(!s.busy)waiting=false
+  $('advanced').hidden=!show||!$('pet').files.length
+  $('review').hidden=!opening
+  $('prepare').textContent=opening?'Try another preview':'Preview pet in scene'
   $('generate').disabled=!show||!$('pet').files.length
+  $('generate').textContent=opening&&$('use').checked?'Generate Video with Preview':'Generate Video'
   $('msg').textContent=s.message
   $('err').textContent=s.error
   if(s.percent)$('bar').value=s.percent
@@ -91,7 +117,7 @@ async function job(name,data){
  const timer=setInterval(()=>touch(true),15000)
  try{
   const r=await post('job/'+name,data)
-  if(!r.ok)alert('Could not start. Keep uploads under 90 MB and check the pod.')
+  if(!r.ok){waiting=false;alert('Could not start. Check the selection, upload size and pod status.')}
  }catch{alert('Connection interrupted. Check pod status in Runpod.')}
  finally{clearInterval(timer);active=false;poll()}
 }
@@ -105,6 +131,7 @@ $('clip').onchange=e=>{
  job('clip',d)
 }
 $('pet').onchange=e=>{
+ opening=null;waiting=false;$('use').checked=false;$('review').hidden=true
  urls.forEach(url=>URL.revokeObjectURL(url))
  $('thumbs').replaceChildren()
  const files=Array.from(e.target.files)
@@ -121,7 +148,22 @@ $('frame').onclick=e=>{
  d.append('y',(e.clientY-r.top)/r.height)
  job('select',d)
 }
+$('use').onchange=()=>poll()
+$('prepare').onclick=()=>{
+ const d=new FormData()
+ for(const f of $('pet').files)d.append('photos',f)
+ d.append('quality',$('quality').value)
+ waiting=true
+ job('opening',d)
+}
 $('generate').onclick=()=>{
+ if(opening&&$('use').checked){
+  const d=new FormData()
+  d.append('opening',opening)
+  d.append('quality',$('quality').value)
+  job('render',d)
+  return
+ }
  const d=new FormData()
  for(const f of $('pet').files)d.append('photos',f)
  d.append('quality',$('quality').value)
