@@ -227,7 +227,7 @@ def motion(name, params, action, reference):
     description = ('A photorealistic upright pet with a compact animal torso, soft rounded shoulders, '
                    'a full furry chest, and natural tapered forelegs ending in small paws. Its face, muzzle, '
                    'chest and paw markings retain the exact shape and color of the photographed pet. '
-                   'Soft individual strands of fur catch the scene light along the cheeks, chest and limbs. '
+                   'Fine fur follows the contours of the cheeks, chest and limbs. The pet shares the room’s light direction, color temperature, shadow softness and camera texture. '
                    'Its forepaws reach, touch and grip objects naturally. '+action)
     g.update({
         '5':node('LoadImage',image=name+'/'+reference),
@@ -272,7 +272,7 @@ def motion(name, params, action, reference):
             joined = previous
     # Keep the untouched prediction to distinguish missing movement from clipping.
     g['30'] = node('HengeSaveVideo',images=joined,filename=name+'/raw.mp4',trim_frames=params['trim_frames'],fps=24.)
-    g['31'] = node('PawComposite',source=['1',0],generated=joined,mask=['2',1])
+    g['31'] = node('PawFinish',source=['1',0],generated=joined,mask=['2',1])
     g['32'] = node('HengeSaveVideo',images=['31',0],filename=name+'/shot_result.mp4',trim_frames=params['trim_frames'],fps=24.)
     return g
 

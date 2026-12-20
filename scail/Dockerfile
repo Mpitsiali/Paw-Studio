@@ -10,8 +10,9 @@ RUN git clone https://github.com/comfyanonymous/ComfyUI.git /opt/ComfyUI && git 
  && ln -s /app/backend/comfy_nodes/henge /opt/ComfyUI/custom_nodes/henge
 RUN python -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/torch.txt && python -m pip install --no-cache-dir -c /tmp/torch.txt -r /opt/ComfyUI/requirements.txt -r /opt/ComfyUI/custom_nodes/bfsnodes/requirements.txt -r /app/backend/requirements.txt Flask==3.1.3 waitress==3.0.2
 COPY henge/install.py henge/blend.py ./
+COPY scail/finish.py /app/backend/comfy_nodes/henge/finish.py
 COPY scail/masks.py /app/backend/comfy_nodes/henge/paw_masks.py
-RUN python install.py && echo 'from .paw_masks import PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'NODE_CLASS_MAPPINGS["PawMotionMasks"]=PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py
+RUN python install.py && echo 'from .finish import PawFinish' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'NODE_CLASS_MAPPINGS["PawFinish"]=PawFinish' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'from .paw_masks import PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'NODE_CLASS_MAPPINGS["PawMotionMasks"]=PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py
 COPY idle.py scail/server.py models.py scail/index.html scail/engine.py scail/check.py ./
 RUN sed -i 's/opening.webp/opening.png/g' server.py && sed -i 's|/workspace/pet-studio|/workspace/henge/models|g' server.py models.py && sed -i 's/0.5–10 seconds/0.5–10 seconds · experimental/g' index.html && python check.py && python -c "import server, torch; assert torch.version.cuda"
 EXPOSE 7860

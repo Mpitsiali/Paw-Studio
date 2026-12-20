@@ -45,3 +45,18 @@ for h,w in ((35,150),(150,35),(50,50)):
     assert masks[1,:,:,2].any() and not masks[1,:,:,:2].any()
     assert torch.all(views[1][masks[1,:,:,2]>.5]>.99)
 print('Reference alignment and single-view fallback passed')
+
+from finish import PawFinish
+source = torch.full((5,160,240,3),.4)
+generated = source.clone()-.04
+generated[:,50:110,80:160] = .15
+mask = torch.zeros(5,160,240)
+mask[:,50:110,80:160] = 1
+mask[:,50:75,100:104] = 0
+mask[4] = 0
+out, = PawFinish().apply(source,generated,mask)
+assert torch.equal(out[mask==0],source[mask==0])
+assert .17 < out[1,70,120,0] < .19
+assert .17 < out[2,51,120,0] < .19
+assert .20 < out[2,50,120,0] < .35
+print('Foreground exposure, edge width, protected objects and occlusion passed')
