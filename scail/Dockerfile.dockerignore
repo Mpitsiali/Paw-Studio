@@ -1,0 +1,13 @@
+*
+!idle.py
+!models.py
+!henge/
+henge/*
+!henge/install.py
+!henge/blend.py
+!scail/
+scail/*
+!scail/*.py
+!scail/index.html
+!scail/files.json
+!scail/masks.py

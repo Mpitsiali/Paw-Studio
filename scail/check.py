@@ -1,0 +1,23 @@
+import json
+from pathlib import Path
+import engine
+
+files = json.loads(Path('files.json').read_text())
+used = set()
+for g in engine.examples():
+    for node in g.values():
+        for key,value in node['inputs'].items():
+            if isinstance(value,list):
+                assert value[0] in g,value
+            if isinstance(value,str) and value.endswith('.safetensors') and key!='body_model':
+                used.add(value)
+assert {f.split('/',1)[1] for f in files} == used,used
+for frames in range(12,241):
+    n = engine.shot('test',[720,536,frames],[.5,.4],'Draft')['length']
+    assert frames<=n<frames+4
+    indices = []
+    for offset,length,overlap in engine.windows(n):
+        assert length<=81 and length%4==1 and offset==len(indices)
+        indices.extend(range(offset,offset+length-overlap))
+    assert indices == list(range(n))
+print('All clip lengths and weight names passed')

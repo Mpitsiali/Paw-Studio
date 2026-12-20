@@ -1,0 +1,11 @@
+{
+  "name": "Paw Studio Motion Test",
+  "imageName": "ghcr.io/OWNER/paw-studio:scail-TAG",
+  "isServerless": false,
+  "isPublic": false,
+  "containerDiskInGb": 35,
+  "volumeInGb": 120,
+  "volumeMountPath": "/workspace",
+  "ports": ["7860/http"],
+  "env": {"STUDIO_PASSWORD": "{{ RUNPOD_SECRET_studio_password }}"}
+}

@@ -1,0 +1,11 @@
+# Paw Studio motion test
+
+Experimental [SCAIL-2](https://github.com/zai-org/SCAIL-2) replacement, based on the [ComfyUI example](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/video_wan21_scail2_character_replacement.json). The published image uses the FP8 model with DPO and six-step Lightx2v. It uses SAM 3.1 for the selected performer and upright FLUX.2 Klein pet image. Original RGB video and matching masks drive SCAIL-2. No H3 checkpoints are loaded. The source audio is restored after rendering.
+
+## Test
+
+Keep the previous Henge tag for rollback. Use the private template with 35 GB container disk, 120 GB persistent volume at /workspace, studio_password secret, port 7860, and a CUDA 13 compatible host. Reusing the Henge volume avoids downloading shared weights. The app checks available space before downloads. L40S 48 GB is a test target. GPU performance and quality are unverified.
+
+Use the short flag clip and one clear pet photo. Select the speaker and check the highlight on the hands. In Advanced Settings preview the upright pet and choose Use this preview. Optionally describe the visible action, for example “The black and white cat reaches both forepaws outward, grips the two top corners of a red flag and lifts it over its face behind two microphones.” Generate one Draft and download both the regular video and the silent version before blending. This costs a single generation. Check paws and grip during the lift. Movement present only before blending indicates the composite is clipping the arms. Missing movement in both versions indicates a problem upstream of compositing.
+
+The CPU workflow uses temporary placeholder files to validate node connections. No weights or user media are bundled. Automatic stop is inherited from the studio. Verify Stopped in Runpod after downloading. Persistent storage still incurs charges.
