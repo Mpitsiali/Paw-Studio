@@ -24,3 +24,24 @@ try:
     print('ComfyUI accepted all three motion graphs')
 finally:
     engine.release_worker()
+
+# Exercise the exact custom node installed in the container with synthetic masks.
+import sys, types, torch
+sys.modules['comfy_extras.nodes_scail'] = types.SimpleNamespace(
+    _render_mask_as_identity=None, _render_colored_masks=None)
+sys.path.insert(0,'/app/backend/comfy_nodes/henge')
+from paw_masks import reference_views
+primary = torch.ones(1,64,96,3)
+mask = torch.zeros_like(primary)
+mask[:,10:55,30:65,2] = 1
+for h,w in ((35,150),(150,35),(50,50)):
+    photo = torch.ones(1,h,w,3)
+    detail = torch.zeros_like(photo)
+    assert reference_views(primary,mask,photo,detail)[0].shape==primary.shape
+    detail[:,4:-4,4:-4,2] = 1
+    views, masks = reference_views(primary,mask,photo,detail)
+    assert views.shape==masks.shape==(2,64,96,3)
+    assert torch.equal(views[0],primary[0]) and torch.equal(masks[0],mask[0])
+    assert masks[1,:,:,2].any() and not masks[1,:,:,:2].any()
+    assert torch.all(views[1][masks[1,:,:,2]>.5]>.99)
+print('Reference alignment and single-view fallback passed')

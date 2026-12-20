@@ -21,3 +21,9 @@ for frames in range(12,241):
         indices.extend(range(offset,offset+length-overlap))
     assert indices == list(range(n))
 print('All clip lengths and weight names passed')
+
+for node in engine.examples()[-1].values():
+    if node['class_type']=='WanSCAILToVideo':
+        assert node['inputs']['reference_image']==['9',2]
+        assert node['inputs']['reference_image_mask']==['9',1]
+        assert node['inputs']['pose_video']==['1',0]
