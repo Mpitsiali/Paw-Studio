@@ -14,7 +14,7 @@ class CoatTests(unittest.TestCase):
         self.src = cv2.GaussianBlur(self.raw,(7,7),1.2)
 
     def test_motion_guide(self):
-        guide = motion_guide(self.raw,self.mask)
+        guide = motion_guide(self.raw,self.mask,protect_head=False)
         np.testing.assert_array_equal(guide[self.mask==0],self.raw[self.mask==0])
         np.testing.assert_array_equal(guide[65:69,32:70],self.raw[65:69,32:70])
         self.assertLess(guide[75:145,100:170].std(),.2*self.raw[75:145,100:170].std())

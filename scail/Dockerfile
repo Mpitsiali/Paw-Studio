@@ -13,10 +13,10 @@ COPY henge/install.py henge/blend.py ./
 COPY scail/finish.py /app/backend/comfy_nodes/henge/finish.py
 COPY scail/masks.py /app/backend/comfy_nodes/henge/paw_masks.py
 RUN python install.py && echo 'from .finish import PawFinish' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'NODE_CLASS_MAPPINGS["PawFinish"]=PawFinish' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'from .paw_masks import PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py && echo 'NODE_CLASS_MAPPINGS["PawMotionMasks"]=PawMotionMasks' >> /app/backend/comfy_nodes/henge/__init__.py
-COPY scail/test_silhouette.py scail/test_finish.py ./
+COPY scail/scene.py scail/test_scene7.py scail/test_silhouette.py scail/test_finish.py ./
 COPY scail/silhouette.py /app/backend/comfy_nodes/henge/silhouette.py
 COPY scail/install_silhouette.py ./
-RUN python install_silhouette.py && PYTHONPATH=/app/backend/comfy_nodes/henge python -m unittest test_silhouette test_finish
+RUN python install_silhouette.py && PYTHONPATH=/app/backend/comfy_nodes/henge python -m unittest test_silhouette test_finish test_scene7
 COPY idle.py scail/server.py models.py scail/index.html scail/engine.py scail/check.py ./
 RUN sed -i 's/opening.webp/opening.png/g' server.py && sed -i 's|/workspace/pet-studio|/workspace/henge/models|g' server.py models.py && sed -i 's/0.5–10 seconds/0.5–10 seconds · experimental/g' index.html && python check.py && python -c "import server, torch; assert torch.version.cuda"
 EXPOSE 7860

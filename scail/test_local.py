@@ -9,13 +9,15 @@ with tempfile.TemporaryDirectory() as tmp:
     engine.COMFY = Path(tmp)
     folder = Path(tmp)/'job'
     folder.mkdir()
-    for source in ['source.mp4','local-review/benchmark/01-paper.mp4','local-review/benchmark/02-flag.mp4']:
+    for source in ['local-review/flag-81.mp4','source.mp4','local-review/benchmark/01-paper.mp4','local-review/benchmark/02-flag.mp4']:
         shutil.copyfile(source,folder/'source')
         engine.decode(folder)
         inp = Path(tmp)/'input/job'
         out = Path(tmp)/'output/job'
+        seeds = []
         def fake(plan):
             if '47' in plan and plan['47']['class_type']=='SaveImage':
+                seeds.append(plan['44']['inputs']['noise_seed'])
                 shutil.copyfile(inp/'photo0.png',out/'still.png')
                 return {'47':{'images':[{'subfolder':'job','filename':'still.png'}]}}
             for node in plan.values():
@@ -31,6 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
         engine.preview(folder,[.48,.33],print)
         shutil.copyfile('animal.jpg',folder/'photo0')
         engine.generate(folder,'Draft',print,'character')
+        engine.prepare_opening(folder,print,'character')
+        assert seeds==[701,702,703],seeds
         assert engine.probe(folder/'unblended.mp4')==engine.probe(folder/'pet.mp4')
         assert engine.probe(folder/'pet.mp4') == json.loads((folder/'size').read_text())
         print(source,engine.probe(folder/'pet.mp4'))

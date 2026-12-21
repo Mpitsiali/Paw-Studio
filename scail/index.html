@@ -33,7 +33,7 @@ summary{cursor:pointer}details button{margin:12px 0}#still{width:100%;max-height
 <details id="advanced" hidden>
 <summary>Advanced settings</summary>
 <label>Action (optional)<input id="action" maxlength="350" placeholder="The cat raises a flag with both paws"></label>
-<small>Check the upright pet before rendering. Each preview uses GPU time.</small>
+<small>Check placement and size before rendering. Each preview uses GPU time.</small>
 <a id="raw" href="/file/raw" download hidden>Download before blending (silent)</a>
 <button id="prepare">Preview pet in scene</button>
 <div id="review" hidden>
@@ -96,7 +96,7 @@ async function poll(){
   if(!s.busy)waiting=false
   $('advanced').hidden=!show||!$('pet').files.length
   $('review').hidden=!opening
-  $('prepare').textContent=opening?'Try another preview':'Preview upright pet'
+  $('prepare').textContent=opening?'Try another preview':'Preview pet in scene'
   $('generate').disabled=!show||!$('pet').files.length
   $('generate').textContent=opening&&$('use').checked?'Generate Video with Preview':'Generate Video'
   $('msg').textContent=s.message
