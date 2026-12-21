@@ -17,7 +17,7 @@ button:disabled,fieldset:disabled{opacity:.52;cursor:default}fieldset{border:0;p
 progress{width:100%;height:10px;accent-color:#c3fd80}aside{position:sticky;top:8px;z-index:2;background:#ffdea2;color:#292011}
 #err{color:#ffc19d}p:empty,[hidden]{display:none!important}
 details{margin:14px 0;padding:12px 16px;border:1px solid #44474c;border-radius:12px}
-summary{cursor:pointer}details button{margin:12px 0}#still{width:100%;max-height:46vh;object-fit:contain}
+summary{cursor:pointer}details button{margin:12px 0}#sampleClip,#still{width:100%;max-height:46vh;object-fit:contain}
 #accept{padding:10px 0;text-align:left;background:none;border:0}#use{accent-color:#c3fd80}
 </style>
 <main><h1>Paw<span> Studio</span></h1>
@@ -32,14 +32,16 @@ summary{cursor:pointer}details button{margin:12px 0}#still{width:100%;max-height
 <p>Quality &nbsp;<select id="quality"><option>Draft</option><option>Standard</option><option>High</option></select></p>
 <details id="advanced" hidden>
 <summary>Advanced settings</summary>
-<label>Action (optional)<input id="action" maxlength="350" placeholder="The cat raises a flag with both paws"></label>
-<small>Check placement and size before rendering. Each preview uses GPU time.</small>
+<label>Action (optional)<input id="action" maxlength="700" placeholder="The cat raises a flag with both paws"></label>
+<small>Check your pet’s markings before rendering. Each preview uses GPU time.</small>
 <a id="raw" href="/file/raw" download hidden>Download before blending (silent)</a>
-<button id="prepare">Preview pet in scene</button>
+<button id="prepare">Preview upright pet</button>
 <div id="review" hidden>
 <img id="still" alt="Pet reference preview">
 <label id="accept"><input type="checkbox" id="use"> Use this preview for the video</label>
-<small>Experimental. Later frames may look different.</small>
+<button id="sample">Test first half-second</button>
+<small>Optional GPU test using this pet. The full video renders separately and may differ.</small>
+<video id="sampleClip" controls autoplay muted loop playsinline hidden></video>
 </div></details>
 <button class="primary" id="generate" disabled>Generate Video</button>
 </fieldset>
@@ -90,13 +92,19 @@ async function poll(){
    opening=null
    if(waiting&&s.opening&&!s.busy){
     opening=s.opening
+    $('use').checked=true
     $('still').src='/file/opening?v='+opening
    }
   }
   if(!s.busy)waiting=false
   $('advanced').hidden=!show||!$('pet').files.length
   $('review').hidden=!opening
-  $('prepare').textContent=opening?'Try another preview':'Preview pet in scene'
+  const mini=$('sampleClip')
+  mini.hidden=!opening||!s.sample||s.busy
+  const testUrl='/file/sample?v='+s.sample
+  if(!mini.hidden&&mini.getAttribute('src')!==testUrl)mini.src=testUrl
+  if(mini.hidden)mini.pause()
+  $('prepare').textContent=opening?'Try another preview':'Preview upright pet'
   $('generate').disabled=!show||!$('pet').files.length
   $('generate').textContent=opening&&$('use').checked?'Generate Video with Preview':'Generate Video'
   $('msg').textContent=s.message
@@ -159,6 +167,14 @@ $('prepare').onclick=()=>{
  waiting=true
  job('opening',d)
 }
+$('sample').onclick=()=>{
+ if(!opening)return
+ $('use').checked=true
+ const d=new FormData()
+ d.append('opening',opening)
+ d.append('quality',$('quality').value)
+ job('sample',d)
+}
 $('generate').onclick=()=>{
  if(opening&&$('use').checked){
   const d=new FormData()
@@ -170,6 +186,7 @@ $('generate').onclick=()=>{
  const d=new FormData()
  for(const f of $('pet').files)d.append('photos',f)
  d.append('quality',$('quality').value)
+ waiting=true
  job('create',d)
 }
 poll()

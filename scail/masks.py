@@ -36,26 +36,13 @@ class PawMotionMasks:
     @classmethod
     def INPUT_TYPES(cls):
         return {'required':{'subject':('MASK',),'reference':('SAM3_TRACK_DATA',),
-                            'plate':('IMAGE',),'upright':('IMAGE',),'photo':('IMAGE',),'detail':('SAM3_TRACK_DATA',)}}
+                            'upright':('IMAGE',),'photo':('IMAGE',),'detail':('SAM3_TRACK_DATA',)}}
 
-    RETURN_TYPES = ('IMAGE','IMAGE','IMAGE','IMAGE')
+    RETURN_TYPES = ('IMAGE','IMAGE','IMAGE')
     FUNCTION = 'make'
     CATEGORY = 'Paw'
 
-    def make(self,subject,reference,upright,photo,detail,plate):
-        import torch
-        primary = _render_colored_masks(reference,'black')
-        visible = primary.amax(-1,keepdim=True)>.5
-        coverage = visible.float().mean().item()
-        if not .003 < coverage < .95:
-            raise ValueError('Could not isolate your pet. Try another scene preview.')
-        views, masks = reference_views(upright,primary,photo,_render_colored_masks(detail,'black'))
-        # Visual identity is isolated from room lighting. The extra white mask
-        # tells SCAIL that the reconstructed room is valid background evidence.
-        views = views*(masks.amax(-1,keepdim=True)>.5).to(views)
-        clip = views[:1]
-        clean = F.interpolate(plate.movedim(-1,1),size=views.shape[1:3],
-                              mode='bilinear',align_corners=False).movedim(1,-1)
-        views = torch.cat((views,clean.to(views)),dim=0)
-        masks = torch.cat((masks,torch.ones_like(primary)),dim=0)
-        return _render_mask_as_identity(subject,'white'),masks,views,clip
+    def make(self,subject,reference,upright,photo,detail):
+        views, masks = reference_views(upright,_render_colored_masks(reference,'black'),
+                                       photo,_render_colored_masks(detail,'black'))
+        return _render_mask_as_identity(subject,'white'),masks,views

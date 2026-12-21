@@ -12,16 +12,17 @@ for name in json.loads(Path('files.json').read_text()):
     path.touch()
 folder = engine.COMFY/'input/test'
 folder.mkdir(parents=True)
-for name in ('first','photo0','photo1','photo2','photo3','opening','layout','marked','plate'):
+for name in ('first','photo0','photo1','opening'):
     Image.new('RGB',(64,64)).save(folder/(name+'.png'))
 try:
     engine.detectors(cpu=True)
-    for plan in engine.examples():
+    short = engine.shot('test',[720,536,13],[.5,.4],'Draft')
+    for plan in engine.examples()+[engine.motion('test',short,'','opening.png')]:
         reply = requests.post(engine.API+'/henge/validate',json={'prompt':plan},timeout=30)
         reply.raise_for_status()
         result = reply.json()
         assert result['valid'] and not result.get('node_errors'), result
-    print('ComfyUI accepted all four motion graphs')
+    print('ComfyUI accepted all graphs including the short test')
 finally:
     engine.release_worker()
 
@@ -88,15 +89,18 @@ assert guide[0,60:90,50:90].std()<source[0,60:90,50:90].std()
 assert torch.equal(PawMotionGuide().apply(source,base,{})[0],source)
 print('Motion guide boundaries, clothing suppression and fallback passed')
 
-import paw_masks
-paw_masks._render_colored_masks = lambda track, bg: track
-paw_masks._render_mask_as_identity = lambda track, bg: track
-ref = torch.zeros(1,96,144,3)
-ref[:,20:72,48:96,2] = 1
-room = torch.full((1,48,72,3),.25)
-_, labels, refs, visual = paw_masks.PawMotionMasks().make(
-    base,ref,torch.ones_like(ref),torch.ones_like(ref),ref,room)
-assert refs.shape==labels.shape==(3,96,144,3)
-assert torch.all(labels[2]==1) and torch.allclose(refs[2],torch.full_like(refs[2],.25))
-assert torch.equal(visual,refs[:1]) and not visual[ref[...,2]==0].any()
-print('Masked visual input and additional background reference passed')
+import server
+from unittest.mock import patch
+server.password = 'test'
+server.state.update(ready=True,preview=True,opening='character-test')
+client = server.app.test_client()
+fields = dict(quality='Draft',action='a'*500,opening='character-test')
+headers = {'X-Studio':'1'}
+with patch.object(server.threading,'Thread') as launch:
+    result = client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields)
+    assert result.status_code==202, result.status_code
+    assert launch.call_args.kwargs['args']==(server.sample,'Draft','character',fields['action'])
+    server.idle.finish()
+    fields['opening']='expired'
+    assert client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields).status_code==409
+print('Preview binding and stale request rejection passed')

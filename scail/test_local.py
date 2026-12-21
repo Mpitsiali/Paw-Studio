@@ -22,7 +22,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 return {'47':{'images':[{'subfolder':'job','filename':'still.png'}]}}
             for node in plan.values():
                 if node['class_type']=='HengeSaveVideo':
-                    shutil.copyfile(inp/'shot.mp4',Path(tmp)/'output'/node['inputs']['filename'])
+                    engine.ff('-i',inp/'shot.mp4','-frames:v',str(node['inputs']['trim_frames']),
+                              '-c:v','libx264',Path(tmp)/'output'/node['inputs']['filename'])
             if '7' in plan and plan['7']['class_type']=='SaveImage':
                 import numpy as np
                 mask = np.zeros((400,544),np.uint8)
@@ -33,8 +34,9 @@ with tempfile.TemporaryDirectory() as tmp:
         engine.preview(folder,[.48,.33],print)
         shutil.copyfile('animal.jpg',folder/'photo0')
         engine.generate(folder,'Draft',print,'character')
-        engine.prepare_opening(folder,print,'character')
-        assert seeds==[701,702,703],seeds
+        engine.generate(folder,'Draft',print,'character',use_opening=True,sample=True)
+        assert len(seeds)==1
+        assert engine.probe(folder/'sample.mp4')[2]==13
         assert engine.probe(folder/'unblended.mp4')==engine.probe(folder/'pet.mp4')
         assert engine.probe(folder/'pet.mp4') == json.loads((folder/'size').read_text())
         print(source,engine.probe(folder/'pet.mp4'))

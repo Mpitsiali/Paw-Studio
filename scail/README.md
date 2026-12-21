@@ -1,21 +1,15 @@
-# Paw Studio Pet-7
+# Paw Studio recovery build
 
-Experimental [SCAIL-2](https://github.com/zai-org/SCAIL-2) replacement with DPO, relighting and six-step T2V Lightx2v. There are no H3 dependencies. GPU memory use, quality and render time require a real GPU test.
+Pet-7 produced a human in the flag clip. This version returns to the standalone pet reference, original photo, I2V acceleration and motion guide used by Pet-6. It removes the room reference and relighting adapter from the active workflow. Cached files remain on disk. The motion seed is fixed per window. The opening pet image still varies on request. The final blend retains camera matching and lectern protection.
+
+## Short test
+
+In Advanced settings, choose Preview upright pet. The displayed preview is selected automatically. Check the markings and proportions. Test first half-second generates up to 13 frames using that same pet and quality. This is optional and uses GPU time. It does not launch a full render. The full render starts from scratch and may differ because the model sees more motion. If the test shows a human, stop the pod and save the preview for diagnosis. No need to retry prompts.
+
+For the flag clip, use “The black and white cat speaks behind the lectern, grips the flag with both front paws and lifts it over its face.”
 
 ## Deployment
 
-Keep the previous image tag for rollback. Use the private template with a 35 GB container disk, 120 GB persistent volume mounted at /workspace, studio_password secret, port 7860 HTTP and a CUDA 13 compatible host. L40S 48 GB is the test target. Reuse the same volume for cached models. Allow approximately 2.5 GB extra for the two new adapters if upgrading from Pet-6. Existing unused weights stay on the volume. The app checks available space before downloads. Verify that Runpod shows Stopped after use. Persistent storage continues to incur charges.
+Use 35 GB container disk, a persistent 120 GB volume mounted at /workspace, studio_password secret and HTTP port 7860. Reuse the Pet-6 volume. Existing unused model files are retained. The app checks available space before downloads. Verify the pod shows Stopped after use. Persistent storage continues to incur charges.
 
-## One short test
-
-Use the 81-frame flag clip and the clearest pet photo first. Select the speaker and check the highlighted hands and lectern. Under Advanced settings choose Preview pet in scene. Check the cat's size, face and chest and the reconstructed background. Select Use this preview for the video and generate one Draft. Download the result and the silent version before blending. Look for eye and mouth movement before the lift, stable background and contact at both flag corners. Compare grip and edges between both files.
-
-An optional action is “The small black and white cat speaks, reaches out with both paws, grips the two top corners of a red flag and raises it over its face.”
-
-## Implementation and limits
-
-Klein reconstructs the hidden background in the opening frame once per clip and selection. A second edit uses a narrower silhouette and preserves reach cues. The layout is a guide. Relative width and pose can drift. The first uploaded photo supplies an additional identity view when segmentation succeeds. The room is a separate background reference. SCAIL generates subsequent background pixels inside the original person mask. The output tracker extends the blend for connected animal contours while excluding detected props.
-
-The motion guide estimates head position from the upper silhouette. Unusual poses and occlusion can defeat this estimate. Postprocessing bounds shadow and neutral color corrections over neighboring frames. Preview retries vary the still seed. Motion seeds are fixed per window. GPU results can still differ between runs.
-
-CI checks model metadata, graph wiring and synthetic tracking, compositing and reference inputs on CPU. It does not render a video. No user media is included in the Docker image.
+CI validates the ComfyUI graphs on CPU and checks the preview route using simulated input. No video inference is run in CI.

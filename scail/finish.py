@@ -171,5 +171,5 @@ class PawMotionGuide:
         result = torch.empty_like(source,device='cpu')
         for i in range(len(source)):
             frame = source[i].detach().cpu().float().numpy()
-            result[i] = torch.from_numpy(motion_guide(frame,selected[i].numpy()))
+            result[i] = torch.from_numpy(motion_guide(frame,selected[i].numpy(),protect_head=False))
         return (result,)

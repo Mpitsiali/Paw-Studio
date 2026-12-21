@@ -18,7 +18,7 @@ app.config['MAX_CONTENT_LENGTH'] = 95_000_000
 idle = Idle()
 folder = Path(tempfile.mkdtemp())
 state = dict(ready=False, message='Starting studio', percent=0, error='', clip=False,
-             preview=False, opening=None, video=False, version=0)
+             preview=False, opening=None, sample=None, video=False, version=0)
 password = os.getenv('STUDIO_PASSWORD', '')
 if password.strip().startswith('{{'):
     password = ''
@@ -110,7 +110,7 @@ def activity():
 
 @app.get('/file/<kind>')
 def media(kind):
-    names = {'clip':'001.png', 'preview':'preview.mp4', 'opening':'opening.webp', 'video':'pet.mp4','raw':'unblended.mp4'}
+    names = {'sample':'sample.mp4','clip':'001.png', 'preview':'preview.mp4', 'opening':'opening.webp', 'video':'pet.mp4','raw':'unblended.mp4'}
     if kind not in names or not state['video' if kind=='raw' else kind]:
         abort(404)
     if kind not in ('video','raw'):
@@ -145,9 +145,17 @@ def opening(method):
     state.update(opening=method+"-"+secrets.token_hex(16))
 
 
+def sample(quality, method, action):
+    import engine
+    engine.generate(folder,quality,progress,method,action,use_opening=True,sample=True)
+    state.update(sample=secrets.token_hex(16))
+
+
 def create(quality, method, action, use_opening=False):
     import engine
-    engine.generate(folder, quality, progress, method, action, use_opening=use_opening)
+    if not use_opening:
+        opening(method)
+    engine.generate(folder, quality, progress, method, action, use_opening=True)
     state.update(video=True)
 
 
@@ -159,7 +167,7 @@ def submit(name):
     try:
         method = 'character'
         action = request.form.get('action','').strip()
-        if len(action)>350:
+        if len(action)>700:
             abort(400)
         if name == 'setup' and not state['ready']:
             task = (setup,)
@@ -167,7 +175,7 @@ def submit(name):
             abort(409)
         elif name == 'clip':
             source = request.files['clip']
-            state.update(clip=False, preview=False, opening=None, video=False)
+            state.update(clip=False, preview=False, opening=None, sample=None, video=False)
             for path in folder.iterdir():
                 path.unlink()
             source.save(folder/'source')
@@ -176,16 +184,20 @@ def submit(name):
             point = [float(request.form[k]) for k in ('x','y')]
             if not all(0 <= v <= 1 for v in point):
                 abort(400)
-            state.update(preview=False, opening=None, video=False)
+            state.update(preview=False, opening=None, sample=None, video=False)
             task = (select, point)
-        elif name == 'render' and state['preview']:
+        elif name in ('render','sample') and state['preview']:
             quality = request.form['quality']
             if not (state['opening'] or '').startswith(method+'-') or request.form.get('opening') != state['opening']:
                 abort(409)
             if quality not in ('Draft','Standard','High'):
                 abort(400)
-            state.update(video=False)
-            task = (create, quality, method, action, True)
+            if name == 'sample':
+                state.update(sample=None)
+                task = (sample, quality, method, action)
+            else:
+                state.update(video=False)
+                task = (create, quality, method, action, True)
         elif name in ('opening','create') and state['preview']:
             photos = request.files.getlist('photos')
             quality = request.form['quality']
@@ -196,7 +208,7 @@ def submit(name):
             for i, photo in enumerate(photos):
                 photo.save(folder/f'photo{i}')
             state.update(video=False)
-            state.update(opening=None)
+            state.update(opening=None,sample=None)
             task = (opening, method) if name == 'opening' else (create, quality, method, action)
         else:
             abort(400)
