@@ -29,7 +29,7 @@ for name in json.loads(Path('files.json').read_text()):
     path.touch()
 folder = engine.COMFY/'input/test'
 folder.mkdir(parents=True)
-for name in ('first','photo0','photo1','opening'):
+for name in ('first','guide','photo0','photo1','photo2','photo3','opening'):
     Image.new('RGB',(64,64)).save(folder/(name+'.png'))
 try:
     engine.detectors(cpu=True)
@@ -105,3 +105,25 @@ assert torch.equal(guide[base==0],source[base==0])
 assert guide[0,60:90,50:90].std()<source[0,60:90,50:90].std()
 assert torch.equal(PawMotionGuide().apply(source,base,{})[0],source)
 print('Motion guide boundaries, clothing suppression and fallback passed')
+
+# A second animal elsewhere in the scene must never control this performer.
+import paw_masks
+paw_masks._render_mask_as_identity = lambda mask, bg: mask
+paw_masks._render_colored_masks = lambda detail, bg: detail
+room = torch.ones(1,128,160,3)
+photo = torch.ones_like(room)
+detail = torch.zeros_like(photo)
+detail[:,30:85,65:90,2] = 1
+animals = {'packed_masks':pack_masks(tracks[:1])}
+_,labels,views,clip = paw_masks.PawMotionMasks().make(base,animals,room,photo,detail)
+assert labels.shape==views.shape==(2,128,160,3)
+assert labels[0,60,55,2]==1 and not labels[0,10,75].any()
+assert not views[0,10,75].any() and views[0,60,55].all()
+assert clip.shape[1]==clip.shape[2] and clip.max()==1
+for bad in (tracks[:1,:1],tracks[:1,1:].repeat(1,2,1,1)):
+    try:
+        paw_masks.isolate(base,{'packed_masks':pack_masks(bad)},room)
+    except ValueError:
+        continue
+    raise AssertionError('Off-target or ambiguous reference was accepted')
+print('Scene placement, background exclusion and ambiguous animal checks passed')

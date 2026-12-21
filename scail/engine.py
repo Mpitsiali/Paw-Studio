@@ -12,6 +12,7 @@ import time
 
 import requests
 import cv2
+import scene
 
 
 sys.path.append('/app/backend')
@@ -137,9 +138,9 @@ def shot(name, size, point, quality):
     width,height = [max(32,32*round(x*scale/32)) for x in (w,h)]
     anchor = dict(x=point[0],y=point[1],frame_width=w,frame_height=h,time_seconds=0.)
     return dict(video=name+'/shot.mp4',width=width,height=height,length=1+4*math.ceil((n-1)/4),
-        trim_frames=n,bindings=[dict(id='speaker',label='speaker',color='green',hex='#00ff00',
+        trim_frames=n,bindings=[dict(id='performer',label='person',color='green',hex='#00ff00',
         picture_slots=[1],anchors=[anchor])],source_kind='human',segment_start=0.,
-        preserve_objects=['microphone','sheet of paper','flag','lectern'])
+        preserve_objects=['held object','foreground furniture','handheld device'])
 
 
 def settings(folder, quality):
@@ -165,21 +166,19 @@ def preview(folder, point, progress):
     shutil.copyfile(COMFY/'output'/filename,folder/'preview.mp4')
 
 
-def still(name, count, point, method):
-    if method == 'character':
-        return graph.klein_graph(name+'/photo0.png',[f'{name}/photo{i}.png' for i in range(1,count)],
-            'Photograph this same animal balanced upright on its hind legs on a plain gray background. '
-            'Natural pet proportions: a prominent animal head with both ears fully visible, short neck, '
-            'narrow sloping shoulders, compact rounded ribcage. Continuous fine matte fur covers the entire '
-            'body from the neck down both tapered forelegs. Show two relaxed forelegs slightly apart, '
-            'each ending in a little paw barely wider than its wrist. Preserve the exact boundaries of '
-            'the original muzzle, chest and toe markings. Soft available light, natural whiskers. '
-            'No clothing, accessories, gloves or human anatomy.',
-            secrets.randbits(32),prefix=name+'/pet')
+def still(name, count, framing):
+    return graph.klein_graph(name+'/guide.png',[f'{name}/photo{i}.png' for i in range(count)],
+        'In the first image replace only the green figure with the exact pet from the other images. '
+        'Remove all green tint, human features and clothing. Preserve the pet’s natural anatomy, '
+        'size relationships, facial markings, coat pattern and coloring. '+framing+
+        ' Adapt the gesture to the animal. Keep objects in contact and preserve foreground occlusion. '
+        'Reconstruct exposed background. Match the camera perspective, lighting, focus and grain. '
+        'Keep the framing and all other people unchanged.',
+        secrets.randbits(32),prefix=name+'/pet')
 
 
 def prepare_opening(folder, progress, method):
-    progress('Placing your pet in the scene' if method=='scene' else 'Preparing upright pet',18)
+    progress('Matching your pet to the shot',18)
     dest = COMFY/'input'/folder.name
     for old in dest.glob('photo*.png'):
         old.unlink()
@@ -191,20 +190,14 @@ def prepare_opening(folder, progress, method):
            "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",dest/f'photo{i}.png')
     first = cv2.imread(str(folder/'001.png'))
     mask = cv2.imread(str(folder/'mask.png'),cv2.IMREAD_GRAYSCALE)
-    h,w = first.shape[:2]
-    mh,mw = mask.shape
-    scale = min(mw/w,mh/h)
-    x,y = round((mw-w*scale)/2),round((mh-h*scale)/2)
-    mask = mask[y:mh-y,x:mw-x]/255.
-    if mask.mean()<.002:
-        raise ValueError('Select the person again. The first frame needs a visible subject.')
-    result = execute(still(folder.name,len(photos),json.loads((folder/'point').read_text()),method))
+    area = scene.subject_mask(first,mask/255.)
+    guide,box,framing = scene.layout(first,area)
+    if not cv2.imwrite(str(dest/'guide.png'),guide):
+        raise ValueError('Could not save scene guide.')
+    result = execute(still(folder.name,len(photos),framing))
     image = result['47']['images'][0]
-    edit = cv2.imread(str(COMFY/'output'/image['subfolder']/image['filename']))
-    # Pad the pet to the video aspect ratio before the native center crop.
-    eh,ew = edit.shape[:2]
-    dx,dy = max(0,round(eh*w/h)-ew),max(0,round(ew*h/w)-eh)
-    edit = cv2.copyMakeBorder(edit,dy//2,dy-dy//2,dx//2,dx-dx//2,cv2.BORDER_REPLICATE)
+    prediction = cv2.imread(str(COMFY/'output'/image['subfolder']/image['filename']))
+    edit = scene.restore(first,area,box,prediction)
     if not cv2.imwrite(str(dest/'opening.png'),edit):
         raise ValueError('Could not save preview.')
     shutil.copyfile(dest/'opening.png',folder/'opening.png')
@@ -229,20 +222,17 @@ def motion(name, params, action, reference):
     # Describe coat color literally so the clothing word is absent from the model input.
     action = re.sub(r'(?i)\b(?:black(?: and white)? )?tuxedo (cat|kitten)\b',
                     r'black and white \1',action)
-    description = ('One small, lifelike upright pet. Its short neck and narrow sloping shoulders flow '
-                   'into a compact furry body. Continuous natural fur extends from the chest down both '
-                   'tapered forelegs to small rounded paws, each barely wider than its wrist. '
-                   'The animal wears nothing. Its ears, muzzle, whiskers, chest patch and toe markings '
-                   'match the reference photograph. Its paws touch and grip objects naturally. '
-                   'The animal shares the scene lighting, shadows, focus and camera texture. '
-                   'Other people remain human. '+action)
+    description = ('Replace the selected performer with the same pet. Preserve its species, '
+                   'markings, proportions and natural anatomy as it follows the source movement, '
+                   'timing, gaze and expression. Maintain contacts, occlusion, lighting, focus, '
+                   'camera motion and other people. '+action)
     g.update({
         '22':node('PawMotionGuide',source=['1',0],mask=['2',1],regions=['2',2]),
         '5':node('LoadImage',image=name+'/'+reference),
         '6':node('CheckpointLoaderSimple',ckpt_name='sam3.1_multiplex_fp16.safetensors'),
         '7':node('CLIPTextEncode',clip=['6',1],text='animal'),
         '8':node('SAM3_VideoTrack',images=['5',0],model=['6',0],conditioning=['7',0],
-                 detection_threshold=.32,max_objects=1,detect_interval=1),
+                 detection_threshold=.32,max_objects=4,detect_interval=1),
         '20':node('LoadImage',image=name+'/photo0.png'),
         '21':node('SAM3_VideoTrack',images=['20',0],model=['6',0],conditioning=['7',0],
                   detection_threshold=.32,max_objects=1,detect_interval=1),
@@ -257,7 +247,7 @@ def motion(name, params, action, reference):
         '16':node('CLIPTextEncode',clip=['15',0],text=description),
         '17':node('CLIPTextEncode',clip=['15',0],text=''),
         '18':node('CLIPVisionLoader',clip_name='clip_vision_h.safetensors'),
-        '19':node('CLIPVisionEncode',clip_vision=['18',0],image=['5',0],crop='none'),
+        '19':node('CLIPVisionEncode',clip_vision=['18',0],image=['9',3],crop='none'),
     })
     previous = joined = None
     for done,length,overlap in windows(params['length']):
@@ -292,7 +282,7 @@ def motion(name, params, action, reference):
 
 def examples():
     params = shot('test',[720,536,107],[.5,.4],'Draft')
-    return [still('test',2,[.5,.4],'character'),tracking(params,'test/preview.mp4'),
+    return [still('test',4,'Match the pose.'),tracking(params,'test/preview.mp4'),
             motion('test',params,'','opening.png')]
 
 

@@ -32,10 +32,10 @@ summary{cursor:pointer}details button{margin:12px 0}#sampleClip,#still{width:100
 <p>Quality &nbsp;<select id="quality"><option>Draft</option><option>Standard</option><option>High</option></select></p>
 <details id="advanced" hidden>
 <summary>Advanced settings</summary>
-<label>Action (optional)<input id="action" maxlength="700" placeholder="The cat raises a flag with both paws"></label>
+<label>Action (optional)<input id="action" maxlength="700" placeholder="Optional description of the movement"></label>
 <small>Check your pet’s markings before rendering. Each preview uses GPU time.</small>
 <a id="raw" href="/file/raw" download hidden>Download before blending (silent)</a>
-<button id="prepare">Preview upright pet</button>
+<button id="prepare">Preview pet in scene</button>
 <div id="review" hidden>
 <img id="still" alt="Pet reference preview">
 <label id="accept"><input type="checkbox" id="use"> Use this preview for the video</label>
@@ -104,7 +104,7 @@ async function poll(){
   const testUrl='/file/sample?v='+s.sample
   if(!mini.hidden&&mini.getAttribute('src')!==testUrl)mini.src=testUrl
   if(mini.hidden)mini.pause()
-  $('prepare').textContent=opening?'Try another preview':'Preview upright pet'
+  $('prepare').textContent=opening?'Try another preview':'Preview pet in scene'
   $('generate').disabled=!show||!$('pet').files.length
   $('generate').textContent=opening&&$('use').checked?'Generate Video with Preview':'Generate Video'
   $('msg').textContent=s.message

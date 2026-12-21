@@ -40,8 +40,8 @@ sample = engine.motion('test',engine.shot('test',[720,536,85],[.5,.4],'Draft'),
 assert 'black and white cat raises a flag' in sample['16']['inputs']['text']
 assert 'tuxedo' not in sample['16']['inputs']['text']
 
-assert 'lectern' in plan['2']['inputs']['preserve_objects']
+assert 'held object' in plan['2']['inputs']['preserve_objects']
 assert 'I2V' in plan['12']['inputs']['lora_name']
-assert plan['19']['inputs']['image']==['5',0]
+assert plan['19']['inputs']['image']==['9',3]
 assert [n['inputs']['seed'] for n in plan.values() if n['class_type']=='KSampler']==[703,784]
 assert 'plate' not in plan['9']['inputs']

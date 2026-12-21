@@ -5,7 +5,7 @@ path = Path('/app/backend/comfy_nodes/henge/__init__.py')
 source = path.read_text()
 allowed = "'sheet of paper','flag',"
 assert source.count(allowed)==1
-source = source.replace(allowed,allowed+"'lectern',")
+source = source.replace(allowed,allowed+"'held object','foreground furniture','handheld device',")
 needle = '            if bool(object_mask.any()):region=region*(~object_mask).float()'
 assert source.count(needle)==1
 source = source.replace(needle,needle+"\n            attention_regions['paw_protected']=object_mask")

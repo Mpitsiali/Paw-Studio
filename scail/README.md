@@ -1,15 +1,15 @@
-# Paw Studio recovery build
+# Paw Studio scene previews
 
-Pet-7 produced a human in the flag clip. This version returns to the standalone pet reference, original photo, I2V acceleration and motion guide used by Pet-6. It removes the room reference and relighting adapter from the active workflow. Cached files remain on disk. The motion seed is fixed per window. The opening pet image still varies on request. The final blend retains camera matching and lectern protection.
+Upload a continuous clip and one to four photos of the same pet. Click a person visible in the opening frame. The first photo also serves as a separate identity reference. The optional action field can stay empty.
 
-## Short test
+The tracking mask selects a local crop and marks the performer for FLUX.2 Klein. The image editor sees the source pose, lighting and surroundings alongside all the pet photos. The preview restores original pixels outside the mask. Framing hints come from mask coverage and frame boundaries. The video workflow asks SAM for held objects, handheld devices and foreground furniture. These broad prompts can miss objects. The animal track closest to the selected region supplies a masked reference and a square visual crop. A missing or ambiguous match stops the job before motion sampling. This is a geometric check and cannot verify likeness or anatomy.
 
-In Advanced settings, choose Preview upright pet. The displayed preview is selected automatically. Check the markings and proportions. Test first half-second generates up to 13 frames using that same pet and quality. This is optional and uses GPU time. It does not launch a full render. The full render starts from scratch and may differ because the model sees more motion. If the test shows a human, stop the pod and save the preview for diagnosis. No need to retry prompts.
+Under Advanced settings choose Preview pet in scene to inspect the still before rendering. Test first half-second uses the same preview for up to 13 frames. Both use GPU time. The full render starts separately and can differ. The app does not split camera cuts or identify a new subject after a cut. Use 0.5 to 10 seconds per continuous shot.
 
-For the flag clip, use “The black and white cat speaks behind the lectern, grips the flag with both front paws and lifts it over its face.”
+## Deployment and validation
 
-## Deployment
+Use 35 GB container disk, a persistent 120 GB volume at /workspace, studio_password secret and HTTP port 7860. Reuse an existing model volume. Verify that Runpod shows Stopped after use. Persistent storage continues to incur charges.
 
-Use 35 GB container disk, a persistent 120 GB volume mounted at /workspace, studio_password secret and HTTP port 7860. Reuse the Pet-6 volume. Existing unused model files are retained. The app checks available space before downloads. Verify the pod shows Stopped after use. Persistent storage continues to incur charges.
+The image uses the existing SCAIL model manifest. CI tests geometry, masks, compositing, route handling and graph wiring on CPU. It does not generate media or establish visual quality. No comparison frame or user photo is bundled.
 
-CI validates the ComfyUI graphs on CPU and checks the preview route using simulated input. No video inference is run in CI.
+Before wider use, compare the still and rendered movement across unrelated close-ups, full-body movement, off-center subjects, scenes with other people and object interactions. Use different pets and camera positions. Check identity, pose, foreground preservation and continuity independently.
