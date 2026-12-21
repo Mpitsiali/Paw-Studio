@@ -42,6 +42,9 @@ class GraphTests(unittest.TestCase):
             self.assertTrue(n<=end<n+4)
 
     def test_selection(self):
+        plan=graph.tracking('test',640,384,25,[.1,.8],(1280,720))
+        anchor=json.loads(plan['2']['inputs']['bindings'])[0]['anchors'][0]
+        self.assertEqual((anchor['frame_width'],anchor['frame_height']),(1280,720))
         mask=np.zeros((100,200),np.uint8)
         mask[20:90,145:190]=255
         self.assertIn('right',engine.location(mask))

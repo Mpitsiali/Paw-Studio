@@ -8,7 +8,7 @@ RUN git clone --filter=blob:none --no-checkout https://github.com/alisson-anjos/
 RUN git clone https://github.com/comfyanonymous/ComfyUI.git /opt/ComfyUI && git -C /opt/ComfyUI checkout 35060f0156181ae78a86b10f098f67ce8e83697f && rm -rf /opt/ComfyUI/.git \
  && git clone https://github.com/alisson-anjos/ComfyUI-BFSNodes.git /opt/ComfyUI/custom_nodes/bfsnodes && git -C /opt/ComfyUI/custom_nodes/bfsnodes checkout 6df4276ae9666e70a54be28c605338390010ce8a && rm -rf /opt/ComfyUI/custom_nodes/bfsnodes/.git \
  && ln -s /app/backend/comfy_nodes/henge /opt/ComfyUI/custom_nodes/henge
-RUN python -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/torch.txt && python -m pip install --no-cache-dir -c /tmp/torch.txt -r /opt/ComfyUI/requirements.txt -r /opt/ComfyUI/custom_nodes/bfsnodes/requirements.txt -r /app/backend/requirements.txt Flask==3.1.3 waitress==3.0.2
+RUN python -m pip freeze | grep -iE '^(torch|torchvision|torchaudio)==' > /tmp/torch.txt && python -m pip install --no-cache-dir -c /tmp/torch.txt -r /opt/ComfyUI/requirements.txt -r /opt/ComfyUI/custom_nodes/bfsnodes/requirements.txt -r /app/backend/requirements.txt Flask==3.1.3 waitress==3.0.2 "click>=8.2.1,!=8.3.0,<8.4" && python -m pip check
 COPY idle.py models.py bernini/engine.py bernini/graph.py bernini/server.py bernini/index.html bernini/test_graph.py ./
 RUN sed -i 's|/workspace/pet-studio|/workspace/henge/models|g' models.py && python -m unittest test_graph && python -c "import server, torch; assert torch.version.cuda"
 EXPOSE 7860

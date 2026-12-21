@@ -142,7 +142,7 @@ def preview(folder,point,progress):
     progress('Following the selected person',25)
     w,h,n=json.loads((folder/'size').read_text())
     width,height=dimensions(w,h,'Standard')
-    result=execute(graph.tracking(folder.name,width,height,n,point))
+    result=execute(graph.tracking(folder.name,width,height,n,point,(w,h)))
     masks=[]
     for entry in result['6']['images']:
         path=COMFY/'output'/entry['subfolder']/entry['filename']

@@ -9,8 +9,8 @@ def node(kind, **inputs):
     return {'class_type':kind, 'inputs':inputs}
 
 
-def tracking(name,w,h,length,point):
-    anchor=dict(x=point[0],y=point[1],frame_width=w,frame_height=h,time_seconds=0.)
+def tracking(name,w,h,length,point,source_size):
+    anchor=dict(x=point[0],y=point[1],frame_width=source_size[0],frame_height=source_size[1],time_seconds=0.)
     binding=dict(id='performer',label='person',color='green',hex='#00ff00',
                  picture_slots=[1],anchors=[anchor])
     return {
@@ -71,6 +71,6 @@ def edit(name, video, photos, w,h,length, location, action, quality):
 
 
 def examples():
-    return [tracking('test',640,384,25,[.5,.4])]+[
+    return [tracking('test',640,384,25,[.5,.4],(1280,720))]+[
         edit('test','shot.mp4',[f'photo{i}.png' for i in range(n)],640,384,25,'at center','',q)
         for q,n in [('Draft',1),('Standard',4),('High',2)]]
