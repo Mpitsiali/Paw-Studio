@@ -5,6 +5,23 @@ import requests
 from PIL import Image
 import engine
 
+# Check the studio before ComfyUI adds its own server.py to the import path.
+import server
+from unittest.mock import patch
+server.password = 'test'
+server.state.update(ready=True,preview=True,opening='character-test')
+client = server.app.test_client()
+fields = dict(quality='Draft',action='a'*500,opening='character-test')
+headers = {'X-Studio':'1'}
+with patch.object(server.threading,'Thread') as launch:
+    result = client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields)
+    assert result.status_code==202, result.status_code
+    assert launch.call_args.kwargs['args']==(server.sample,'Draft','character',fields['action'])
+    server.idle.finish()
+    fields['opening']='expired'
+    assert client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields).status_code==409
+print('Preview binding and stale request rejection passed')
+
 assert not engine.CACHE.exists()
 for name in json.loads(Path('files.json').read_text()):
     path = engine.CACHE/name
@@ -88,19 +105,3 @@ assert torch.equal(guide[base==0],source[base==0])
 assert guide[0,60:90,50:90].std()<source[0,60:90,50:90].std()
 assert torch.equal(PawMotionGuide().apply(source,base,{})[0],source)
 print('Motion guide boundaries, clothing suppression and fallback passed')
-
-import server
-from unittest.mock import patch
-server.password = 'test'
-server.state.update(ready=True,preview=True,opening='character-test')
-client = server.app.test_client()
-fields = dict(quality='Draft',action='a'*500,opening='character-test')
-headers = {'X-Studio':'1'}
-with patch.object(server.threading,'Thread') as launch:
-    result = client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields)
-    assert result.status_code==202, result.status_code
-    assert launch.call_args.kwargs['args']==(server.sample,'Draft','character',fields['action'])
-    server.idle.finish()
-    fields['opening']='expired'
-    assert client.post('/job/sample',headers=headers,auth=('studio','test'),data=fields).status_code==409
-print('Preview binding and stale request rejection passed')
