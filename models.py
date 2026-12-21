@@ -154,8 +154,10 @@ def prepare(progress):
     needed = sum(max(0, size - (Path(str(p)+'.part').stat().st_size
                                 if Path(str(p)+'.part').exists() else 0))
                  for p, _, size, _ in pending)
-    if shutil.disk_usage(ROOT).free < needed + 10**9:
-        raise ValueError('Insufficient volume space. Stop the pod and check storage.')
+    free = shutil.disk_usage(ROOT).free
+    if pending and free < needed + 10**9:
+        raise ValueError(f'Stop the pod. Need {(needed+10**9)/1e9:.2f} GB free including reserve, '
+                         f'have {free/1e9:.2f} GB. Short by {(needed+10**9-free)/1e9:.2f} GB. No downloads started.')
 
     def worker(entry):
         def report(n):

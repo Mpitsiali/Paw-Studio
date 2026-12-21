@@ -1,0 +1,8 @@
+*
+!idle.py
+!models.py
+!bernini/
+bernini/*
+!bernini/*.py
+!bernini/index.html
+!bernini/files.json
